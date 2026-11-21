@@ -1990,6 +1990,16 @@ form > .muted {
   color: #89967b;
   margin-top: 6px;
 }
+.entry-search {
+  display: grid;
+  gap: 6px;
+  padding: 0 25px 18px;
+  color: #81916f;
+  font-size: 11px;
+}
+.entry-search input {
+  width: 100%;
+}
 .breakdown-loading {
   display: flex;
   justify-content: center;

@@ -108,6 +108,7 @@ export default function ExpenseBreakdown({
   const [error, setError] = useState('');
   const [focus, setFocus] = useState<string | null | undefined>(undefined);
   const [limit, setLimit] = useState(50);
+  const [entrySearch, setEntrySearch] = useState('');
   const [monthDraft, setMonthDraft] = useState(actualMonth);
   const [monthError, setMonthError] = useState('');
   useEffect(() => {
@@ -159,11 +160,27 @@ export default function ExpenseBreakdown({
   const fmt = (n: number) => money(n, currency);
   const selected = data?.categories.find((c) => c.category_id === focus);
   const summary = focus === undefined ? data : selected;
-  const entries =
+  const entriesInScope =
     data?.entries.filter(
       (entry) => focus === undefined || entry.category_id === focus,
     ) ?? [];
-  const total = focus === undefined ? (data?.net ?? 0) : (selected?.net ?? 0);
+  const normalizedSearch = entrySearch.trim().toLocaleLowerCase();
+  const entries = normalizedSearch
+    ? entriesInScope.filter((entry) =>
+        [
+          entry.description,
+          entry.category_name,
+          entry.account_name ?? '',
+          entry.kind.replaceAll('_', ' '),
+          entry.date ?? entry.month,
+          String(entry.amount),
+          fmt(entry.amount),
+        ]
+          .join(' ')
+          .toLocaleLowerCase()
+          .includes(normalizedSearch),
+      )
+    : entriesInScope;
   const selectCategory = (id: string | null) => {
     setFocus(id);
     setLimit(50);
@@ -571,7 +588,15 @@ export default function ExpenseBreakdown({
                       </h3>
                       <p>
                         {shortDate(data.start)} – {shortDate(data.end)} ·{' '}
-                        {entries.length} entries · {fmt(total)} net
+                        {entries.length} matching{' '}
+                        {entries.length === 1 ? 'entry' : 'entries'} ·{' '}
+                        {fmt(
+                          entries.reduce(
+                            (sum, entry) => sum + entry.signed_amount,
+                            0,
+                          ),
+                        )}{' '}
+                        net
                       </p>
                     </div>
                     {focus !== undefined && (
@@ -588,6 +613,26 @@ export default function ExpenseBreakdown({
                       </button>
                     )}
                   </div>
+                  <label className="entry-search">
+                    <span>Search entries</span>
+                    <input
+                      type="search"
+                      aria-label="Search expense entries"
+                      placeholder="Description, category, card, type, date, or amount"
+                      value={entrySearch}
+                      onChange={(event) => {
+                        setEntrySearch(event.target.value);
+                        setLimit(50);
+                      }}
+                    />
+                  </label>
+                  {!entries.length && (
+                    <p className="breakdown-note">
+                      {entriesInScope.length
+                        ? 'No entries match this search.'
+                        : 'No expense entries in this category and date range.'}
+                    </p>
+                  )}
                   <div className="table-scroll">
                     <table>
                       <thead>

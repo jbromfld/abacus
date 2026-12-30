@@ -156,6 +156,10 @@ class CommitIn(BaseModel):
     bill_amount_manual: bool = False
 
 
+class StatementBillAmountIn(BaseModel):
+    amount: Annotated[int, Field(strict=True, ge=0, le=9_000_000_000_000)]
+
+
 class CompleteIn(BaseModel):
     complete: bool
 

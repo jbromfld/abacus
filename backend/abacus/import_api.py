@@ -40,6 +40,7 @@ from .schemas import (
     Month,
     PayeeRuleIn,
     ProcessImportIn,
+    StatementBillAmountIn,
     TransactionIn,
 )
 
@@ -279,6 +280,27 @@ def review(id: str, data: CommitIn, db: DB):
         else max(0, purchase_refund_total(job.rows))
     )
     job.status = "review"
+    db.commit()
+    return import_view(job, db)
+
+
+@router.put("/api/imports/{id}/bill-amount")
+def update_bill_amount(id: str, data: StatementBillAmountIn, db: DB):
+    job = db.scalar(
+        select(StatementImport).where(StatementImport.id == id).with_for_update()
+    )
+    if not job:
+        raise HTTPException(404, "Import not found.")
+    if job.status not in ("review", "committed"):
+        raise HTTPException(
+            409, "Validate this statement review before editing its amount."
+        )
+    if job.bill_applied_period:
+        raise HTTPException(
+            409, "This statement amount has already been applied to a bill."
+        )
+    job.bill_amount = data.amount
+    job.bill_amount_manual = True
     db.commit()
     return import_view(job, db)
 

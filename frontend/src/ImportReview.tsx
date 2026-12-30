@@ -40,6 +40,10 @@ export default function ImportReview({
     job.status,
   );
   const locked = statusLocked || Boolean(job.bill_applied_period);
+  const billLocked =
+    job.status === 'processing' ||
+    job.status === 'undone' ||
+    Boolean(job.bill_applied_period);
   const fmt = (n: number) => money(n, currency);
   const update = (j: ImportJob) => {
     setJob(j);
@@ -126,7 +130,15 @@ export default function ImportReview({
     setBusy(true);
     setError('');
     try {
-      if (job.status !== 'committed') update(await saveReview());
+      if (job.status !== 'committed') {
+        update(await saveReview());
+      } else {
+        update(
+          await api<ImportJob>(`/imports/${job.id}/bill-amount`, 'PUT', {
+            amount: billAmount,
+          }),
+        );
+      }
       const applied = await api<{
         period: string;
         amount: number;
@@ -557,7 +569,7 @@ export default function ImportReview({
                 <button
                   className="text-button"
                   type="button"
-                  disabled={locked || busy || !billAmountManual}
+                  disabled={billLocked || busy || !billAmountManual}
                   onClick={() => {
                     setBillAmount(purchaseRefundTotal(rows));
                     setBillAmountManual(false);
@@ -569,7 +581,7 @@ export default function ImportReview({
               <BillAmountInput
                 value={billAmount}
                 currency={currency}
-                disabled={locked || busy}
+                disabled={billLocked || busy}
                 onChange={(amount) => {
                   setBillAmount(amount);
                   setBillAmountManual(true);
@@ -593,7 +605,7 @@ export default function ImportReview({
           <BillAmountInput
             value={billAmount}
             currency={currency}
-            disabled={locked || busy}
+            disabled={billLocked || busy}
             onChange={(amount) => {
               setBillAmount(amount);
               setBillAmountManual(true);

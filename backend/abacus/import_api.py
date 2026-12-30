@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated
@@ -19,11 +20,14 @@ from .api_helpers import get, save
 from .classification import apply_payee_rules, learn_labels
 from .csv_profiles import apply_saved_mapping
 from .db import session
+from .dues import next_unpaid_occurrence
 from .imports import csv_rows, executor, prepare_file, process_import, validate_rows
 from .models import (
     Account,
+    BillPayment,
     Category,
     PayeeRule,
+    Recurring,
     Settings,
     StatementImport,
     Transaction,
@@ -63,6 +67,16 @@ def import_view(job, db=None):
         },
         "commit_summary": source.get("commit_summary"),
     }
+
+
+def purchase_refund_total(rows):
+    return sum(
+        row["amount"] if row.get("kind") == "purchase" else -row["amount"]
+        for row in rows
+        if row.get("kind") in ("purchase", "refund")
+        and not row.get("errors")
+        and isinstance(row.get("amount"), int)
+    )
 
 
 @router.post("/api/imports", status_code=201)
@@ -228,6 +242,10 @@ def review(id: str, data: CommitIn, db: DB):
         raise HTTPException(404, "Import not found.")
     if job.status in ("processing", "committed", "undone"):
         raise HTTPException(409, "This import cannot be edited now.")
+    if job.bill_applied_period:
+        raise HTTPException(
+            409, "This statement amount has already been applied to a bill."
+        )
     rows = []
     for row in data.rows:
         index = row.get("source_index")
@@ -254,9 +272,78 @@ def review(id: str, data: CommitIn, db: DB):
             }
         )
     job.rows = validate_rows(db, rows, job.account_id)
+    job.bill_amount_manual = data.bill_amount_manual
+    job.bill_amount = (
+        data.bill_amount
+        if data.bill_amount_manual and data.bill_amount is not None
+        else max(0, purchase_refund_total(job.rows))
+    )
     job.status = "review"
     db.commit()
     return import_view(job, db)
+
+
+@router.post("/api/imports/{id}/apply-bill-amount")
+def apply_bill_amount(id: str, db: DB):
+    job = db.scalar(
+        select(StatementImport).where(StatementImport.id == id).with_for_update()
+    )
+    if not job:
+        raise HTTPException(404, "Import not found.")
+    if job.status not in ("review", "committed"):
+        raise HTTPException(
+            409, "Validate this statement review before applying its amount."
+        )
+    if job.bill_applied_period:
+        return {
+            "recurring_id": job.bill_applied_recurring_id,
+            "period": job.bill_applied_period,
+            "amount": job.bill_amount,
+            "already_applied": True,
+        }
+    if not job.bill_amount:
+        raise HTTPException(422, "The statement total must be greater than zero.")
+    account = db.get(Account, job.account_id)
+    item = (
+        db.get(Recurring, account.monthly_bill_id)
+        if account and account.monthly_bill_id
+        else None
+    )
+    if not item:
+        raise HTTPException(
+            422, "Link this card account to a monthly bill in Settings first."
+        )
+    row = next_unpaid_occurrence(db, item)
+    if not row:
+        raise HTTPException(422, "This linked bill has no unpaid monthly occurrence.")
+    payment = db.scalar(
+        select(BillPayment).where(
+            BillPayment.recurring_id == item.id,
+            BillPayment.period == row["period"],
+        )
+    )
+    if payment is None:
+        payment = BillPayment(
+            recurring_id=item.id,
+            period=row["period"],
+            due_date=date.fromisoformat(row["due_date"]),
+            amount=job.bill_amount,
+        )
+        db.add(payment)
+    else:
+        payment.due_date = date.fromisoformat(row["due_date"])
+        payment.amount = job.bill_amount
+    job.bill_applied_recurring_id = item.id
+    job.bill_applied_period = row["period"]
+    db.commit()
+    return {
+        "recurring_id": item.id,
+        "period": row["period"],
+        "name": item.name,
+        "due_date": row["due_date"],
+        "amount": job.bill_amount,
+        "already_applied": False,
+    }
 
 
 @router.post("/api/imports/{id}/commit")

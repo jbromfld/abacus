@@ -59,6 +59,7 @@ class CategoryOut(Response):
 class AccountOut(Response):
     id: str
     name: str
+    monthly_bill_id: str | None
     stale_alert_enabled: bool
     csv_mapping: dict[str, str | None] | None
     last_information_date: str | None

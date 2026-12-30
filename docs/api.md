@@ -51,14 +51,16 @@ Ollama to be reachable.
 | DELETE | `/api/categories/{id}` | Delete when references permit |
 | PATCH | `/api/categories/{id}/guide` | Set `monthly_guide` in minor units, or `null` to clear |
 | GET | `/api/spending/averages` | Required `end`; optional repeated `category_ids`; means, sample/partial counts, included/excluded months, guide suggestions |
-| GET | `/api/accounts` | Named bank/card accounts, saved `csv_mapping`, freshness dates/flags |
-| POST | `/api/accounts` | Create with `name`, optional `stale_alert_enabled` |
-| PUT | `/api/accounts/{id}` | Edit name/monitoring; omitted fields preserve current values |
+| GET | `/api/accounts` | Named bank/card accounts, optional `monthly_bill_id`, saved `csv_mapping`, freshness dates/flags |
+| POST | `/api/accounts` | Create with `name`, optional `stale_alert_enabled` and `monthly_bill_id` |
+| PUT | `/api/accounts/{id}` | Edit name/monitoring/bill link; omitted fields preserve current values |
 | PATCH | `/api/accounts/{id}/monitoring` | Set `stale_alert_enabled` |
 | DELETE | `/api/accounts/{id}` | Delete when references permit |
 
 Guides are informational. They do not change forecast or savings calculations.
 Accounts are named local records, not connected financial institutions.
+`monthly_bill_id` links an account to one tracked, manual monthly payable with a
+due day. Clearing it disables statement bill suggestions for that account.
 
 ## Recurring schedules, ACH, and paid status
 
@@ -164,13 +166,6 @@ include `monthly_allocation`, `contributions`, `projected_contributions`,
 `projected_funding`, and `funding_gap`; unknown funding is null. Paid/inactive goals
 release earmarks and do not have active funding-gap fields.
 
-`GET /api/forecasts?...&include_savings=true` uses the same running cash engine,
-including saved goals. `projected_savings` and legacy `remaining_with_savings`
-now carry a running balance, or null before the saved balance month/beyond ten
-years. `cash_expenses` pays dated annual bills once instead of monthly allocations.
-`funding_gap` sums tracked annual goals due in that month; `annual_funding` gives
-those goal details. Monthly budget fields are unchanged.
-
 Advisor chat accepts optional `plan_id`. The server resolves it inside the fresh
 read-only snapshot and rejects a response if that plan was edited or deleted
 while the model was answering. `plans` and `plan_categories` require the normal
@@ -235,7 +230,8 @@ savings, breaches, missing income, and status. Unknown savings remains `null`.
 | PUT | `/api/imports/{id}/mapping` | Parse rows and save per-card mapping; replaces review edits |
 | POST | `/api/imports/{id}/categorize` | Apply memory to empty categories without model categorization |
 | POST | `/api/imports/{id}/process` | Queue local row processing/PDF extraction; poll the job afterward |
-| PUT | `/api/imports/{id}/review` | Save/validate `{rows:[...]}` without committing actuals |
+| PUT | `/api/imports/{id}/review` | Save/validate `{rows:[...], bill_amount?, bill_amount_manual?}` without committing actuals |
+| POST | `/api/imports/{id}/apply-bill-amount` | Apply the saved purchase-minus-refund total to the linked bill's next unpaid occurrence; does not commit transactions |
 | POST | `/api/imports/{id}/commit` | Atomically save valid selected rows; skip exact cross-import CSV overlaps |
 | POST | `/api/imports/{id}/undo` | Delete every linked actual transaction; retain import and memory |
 | DELETE | `/api/imports/{id}` | Delete eligible stopped/uncommitted/undone import and release file fingerprint |
@@ -254,6 +250,11 @@ and `source_index` to retain a prepared row's provenance. The server preserves s
 and validates errors/duplicate flags. Manually added rows have manual-review source.
 Resolve all selected-row errors before commit; invalid unchecked rows do not block
 valid ones. A commit with only already-imported rows may finish with zero additions.
+`bill_amount` is integer minor units and can be edited independently of row selection;
+when `bill_amount_manual` is false, validation recalculates it from all valid purchase
+and refund rows. Applying the amount creates or updates an unpaid occurrence snapshot;
+it does not change the recurring schedule. Repeating the same apply request is
+idempotent for that import.
 
 ```text
 prepare → prepared or review (saved CSV mapping applied)
@@ -458,13 +459,6 @@ Budget advisor enabled. It returns `{today,comparison}` for the latest two finis
 months in `APP_TIMEZONE`, including account/category deltas and completeness. It
 never invokes Ollama or web research and does not depend on the selected forecast
 month. Refunds reduce spending; payments/transfers are excluded.
-
-`GET /api/forecasts?...&include_savings=true` adds the running cash and annual
-funding fields described under [Planning](#planning). `savings_adjusted_deficit`
-flags a negative projected balance; if no cash estimate is available, it falls
-back to the monthly budget deficit. Funding gaps are independent warnings.
-Ordinary `remaining`/`deficit` fields are unchanged. The parameter defaults false.
-
 
 ### Permanent budget-alert acknowledgements
 

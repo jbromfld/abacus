@@ -45,6 +45,7 @@ class AccountIn(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
     ]
     stale_alert_enabled: bool = False
+    monthly_bill_id: str | None = None
 
 
 class CardMonitoringIn(BaseModel):
@@ -149,6 +150,10 @@ class MappingIn(BaseModel):
 
 class CommitIn(BaseModel):
     rows: list[dict] = Field(max_length=5000)
+    bill_amount: (
+        Annotated[int, Field(strict=True, ge=0, le=9_000_000_000_000)] | None
+    ) = None
+    bill_amount_manual: bool = False
 
 
 class CompleteIn(BaseModel):

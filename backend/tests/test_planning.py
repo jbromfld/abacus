@@ -335,14 +335,6 @@ def test_winter_tax_coverage_and_running_cash_agree_everywhere(
     assert row["monthly_needed"] == 37500  # extra per contribution, beyond $125
     normal = client.get("/api/forecast?month=2026-12").json()
     assert normal["expenses"] == 12500 and normal["remaining"] == 0
-    year = client.get(
-        "/api/forecasts?start=2026-01&months=12&include_savings=true"
-    ).json()
-    assert year[9]["projected_savings"] is None  # no invented historical balances
-    assert year[10]["projected_savings"] == 62500
-    assert year[11]["projected_savings"] == -75000
-    assert year[11]["cash_expenses"] == 150000
-    assert year[11]["funding_gap"] == 75000
     overview = client.get("/api/planning?month=2026-12").json()
     assert overview["projection"]["months"][0]["balance"] == -75000
     context = budget_context(
@@ -378,12 +370,9 @@ def test_funding_gap_does_not_assume_other_budget_room_is_reassigned(
     )
     client.put("/api/savings", json=dict(amount=50000, month="2026-11", floor=0))
     client.post("/api/planning/annual/" + bill["id"])
-    december = client.get(
-        "/api/forecasts?start=2026-12&months=1&include_savings=true"
-    ).json()[0]
-    assert december["projected_savings"] == 300000
-    assert december["savings_adjusted_deficit"] is False
-    assert december["funding_gap"] == 75000
+    overview = client.get("/api/planning?month=2026-12").json()
+    assert overview["projection"]["months"][0]["balance"] == 300000
+    assert overview["plans"][0]["funding_gap"] == 75000
 
 
 def test_linked_plan_follows_bill_changes_and_can_link_an_existing_goal(

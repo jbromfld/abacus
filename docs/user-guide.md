@@ -9,7 +9,7 @@
 3. Add named bank/card accounts for statement imports, manual transactions, or ACH.
 4. In **Recurring accounts**, add income, recurring bills, and budget allowances.
 5. Save an opening savings snapshot if you want projected savings balances.
-6. Use **Overview → The bigger picture** for the year, or **Planning → See the funding projection** for running cash.
+6. Use **Planning → See the funding projection** to review running cash and goal funding.
 7. Enter actual transactions or import statements, then inspect **Spending**.
 8. Add Planning goals and optionally configure card freshness monitoring and Budget advisor.
 
@@ -88,14 +88,6 @@ month?** card compares recorded spending in the latest two finished months,
 independently of the selected forecast month. It refreshes after changes and when
 you return to the app, without using a model or requiring the advisor to be enabled.
 Planning is available from the main menu.
-
-**The bigger picture** keeps the selected year's monthly budget bars and adds a
-running cash forecast from the saved balance month. Markers flag negative cash or
-an annual bill's funding gap, even when unrelated budget room could cover it.
-The table shows monthly remaining, projected cash, and annual funding gaps. Months
-before the balance (or beyond the ten-year projection limit) have no projected
-cash balance. Income/expense bars and ordinary monthly deficit alerts still use
-the monthly budget. Click a month to open its Overview.
 
 Below the three Overview cards, **Annual expense funding & Planning** shows
 tracked upcoming and overdue bills, selected-month projected cash, and an actual-savings
@@ -391,6 +383,15 @@ empty categories, or label rows manually. **Add review row** allows manual repai
 Zero-amount rows start unchecked; correct/select them if they should be saved.
 Invalid unchecked rows do not block valid selected rows.
 
+In **Settings → Bank & card accounts**, link a card to one tracked monthly bill.
+The review then calculates purchases minus refunds across valid statement rows,
+including rows not selected for transaction saving; payments and fees are excluded.
+Edit that total if the statement needs a correction, then choose **Apply to next
+unpaid … bill** to confirm it. The action is available after **Validate & save
+review** (or saves the review first when you choose it directly) and does not
+require saving transactions. It updates that occurrence's
+displayed amount without changing the recurring schedule or other months.
+
 **Validate & save review** stores edits without actual transactions or category
 learning. **Save selected transactions** revalidates and saves atomically; only
 saved labels teach memory. **Finish import** can complete an all-overlap import
@@ -513,7 +514,8 @@ edit, or forget rules. The heading shows the number of saved rules.
 - **Bank & card accounts:** add/rename/delete named accounts; names are not bank
   connections. Accounts/categories referenced by financial records may need those
   references resolved before deletion. Deleting a category also removes its payee
-  rules. Deleting a statement does not erase the card's CSV profile.
+  rules. Link a card to a tracked monthly bill to suggest statement totals during
+  import review. Deleting a statement does not erase the card's CSV profile.
 - **Alert after 30 days:** opt in per account. Exactly 30 days is current; more than
   30 is stale. An account with no evidence warns immediately. Saved dated transactions
   and committed statement coverage establish freshness; old cycles imported today

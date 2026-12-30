@@ -53,7 +53,6 @@ from .dues import (
     upcoming_dues,
 )
 from .expenses import expense_breakdown, month_end, month_key
-from .funding import cash_projection
 from .import_api import router as import_router
 from .local_model import available_models
 from .memory_api import router as memory_router
@@ -439,12 +438,39 @@ def accounts(db: DB):
 
 @app.post("/api/accounts", status_code=201)
 def create_account(data: AccountIn, db: DB):
+    validate_monthly_bill_link(db, data.monthly_bill_id)
     return save(db, Account(), data.model_dump())
 
 
 @app.put("/api/accounts/{id}")
 def edit_account(id: str, data: AccountIn, db: DB):
-    return save(db, get(db, Account, id), data.model_dump(exclude_unset=True))
+    account = get(db, Account, id)
+    validate_monthly_bill_link(db, data.monthly_bill_id, account.id)
+    return save(db, account, data.model_dump(exclude_unset=True))
+
+
+def validate_monthly_bill_link(db, recurring_id, account_id=None):
+    if recurring_id is None:
+        return
+    item = get(db, Recurring, recurring_id)
+    if (
+        item.kind != "payable"
+        or item.frequency != "monthly"
+        or not item.due_day
+        or not item.payment_tracking_start
+        or item.ach_enabled
+    ):
+        raise HTTPException(
+            422,
+            "Choose a tracked monthly bill with a due day and manual payment tracking.",
+        )
+    query = select(Account.id).where(Account.monthly_bill_id == recurring_id)
+    if account_id:
+        query = query.where(Account.id != account_id)
+    if db.scalar(query):
+        raise HTTPException(
+            409, "This monthly bill is already linked to another account."
+        )
 
 
 @app.patch("/api/accounts/{id}/monitoring")
@@ -547,10 +573,7 @@ def confirm_bill_payment(id: str, period: str, data: BillPaymentIn, db: DB):
             )
             db.add(payment)
         elif payment.paid_on is None and row:
-            payment.due_date, payment.amount = (
-                date.fromisoformat(row["due_date"]),
-                row["amount"],
-            )
+            payment.due_date = date.fromisoformat(row["due_date"])
         payment.paid_on = data.paid_on or payment.paid_on or local_today()
     elif payment:
         payment.paid_on = None
@@ -670,62 +693,22 @@ def forecast_window(
     start: Month,
     db: DB,
     months: int = Query(default=12, ge=1, le=24),
-    include_savings: bool = False,
 ):
     last = shift_month(start, months - 1)
     if last > "9998-12":
         raise HTTPException(422, "The forecast window must end by December 9998.")
     inputs = ForecastInputs(db)
     actuals = ActualWindow(db, start, last)
-    setting = db.get(Settings, 1)
-    savings = setting.savings_balance if include_savings else None
-    funding = (
-        planning_summary(db, inputs=inputs, include_projection=False)
-        if include_savings
-        else None
-    )
-    running = (
-        cash_projection(inputs, setting, funding["plans"], start, months)
-        if funding
-        else None
-    )
     result = []
     for offset in range(months):
         month = shift_month(start, offset)
         values = inputs.forecast(month)
         recorded = actuals.actual(month)
-        point = running["months"][offset] if running else None
-        due = (
-            [
-                r
-                for r in funding["plans"]
-                if r["target_date"][:7] == month and r.get("funding_gap") is not None
-            ]
-            if funding
-            else []
-        )
         result.append(
             {
                 **values,
                 "actual": recorded,
                 "actual_deficit": recorded["expenses"] > values["income"],
-                **(
-                    {
-                        "savings_balance": savings,
-                        "remaining_with_savings": point["balance"],
-                        "savings_adjusted_deficit": point["balance"] < 0
-                        if point["balance"] is not None
-                        else values["deficit"],
-                        "projected_savings": point["balance"],
-                        "cash_expenses": point["cash_expenses"],
-                        "funding_gap": sum(r["funding_gap"] for r in due),
-                        "annual_funding": due,
-                        "projection_basis": running["basis"],
-                        "income_complete": running["income_complete"],
-                    }
-                    if include_savings
-                    else {}
-                ),
             }
         )
     return result

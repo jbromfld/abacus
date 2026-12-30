@@ -40,17 +40,6 @@ export type Transaction = Omit<Contract.TransactionOut, 'import_id'> & {
   import_id?: string | null;
 };
 export type Forecast = Contract.ForecastOut;
-export type SavingsAwareForecast = Forecast & {
-  savings_balance: number | null;
-  remaining_with_savings: number | null;
-  projected_savings?: number | null;
-  cash_expenses?: number | null;
-  funding_gap?: number;
-  projection_basis?: string;
-  income_complete?: boolean;
-  savings_adjusted_deficit: boolean;
-};
-
 export type Trend = {
   month: string;
   forecast: number;
@@ -75,6 +64,10 @@ export type ReviewRow = {
 };
 export type ImportSummary = Contract.ImportSummaryOut;
 export type ImportJob = ImportSummary & {
+  bill_amount?: number | null;
+  bill_amount_manual?: boolean;
+  bill_applied_recurring_id?: string | null;
+  bill_applied_period?: string | null;
   commit_summary?: { added: number; skipped: number } | null;
   rows: ReviewRow[];
   source: {

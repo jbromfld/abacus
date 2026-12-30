@@ -58,7 +58,6 @@ const ImportReview = lazy(() => import('./ImportReview'));
 import FormEditor from './FormEditor';
 import type { Field, Editor } from './FormEditor';
 import OverviewComparison from './OverviewComparison';
-import YearSummary from './YearSummary';
 import { useWorkspace } from './useWorkspace';
 import { useCardFreshness } from './useCardFreshness';
 import { invalidateResources, useResourceRevision } from './resourceCache';
@@ -285,6 +284,26 @@ export default function App() {
       setError((e as Error).message);
     } finally {
       setMonitoring(null);
+    }
+  };
+  const linkCardBill = async (id: string, recurringId: string) => {
+    const card = accounts.find((item) => item.id === id);
+    if (!card) return;
+    try {
+      await api(`/accounts/${id}`, 'PUT', {
+        name: card.name,
+        stale_alert_enabled: card.stale_alert_enabled,
+        monthly_bill_id: recurringId || null,
+      });
+      setAccounts((items) =>
+        items.map((item) =>
+          item.id === id
+            ? { ...item, monthly_bill_id: recurringId || null }
+            : item,
+        ),
+      );
+    } catch (e) {
+      setError((e as Error).message);
     }
   };
   const staleCards = accounts.filter((card) => card.stale);
@@ -1035,28 +1054,6 @@ export default function App() {
                         />
                       </div>
                     </div>
-                    <section className="panel year-panel">
-                      <div className="section-head">
-                        <div>
-                          <h2>The bigger picture</h2>
-                          <p>
-                            Your forecast income and expenses across{' '}
-                            {month.slice(0, 4)}.
-                          </p>
-                        </div>
-                        <span className="legend">
-                          <i />
-                          Income <i className="sand" />
-                          Expenses
-                        </span>
-                      </div>
-                      <YearSummary
-                        year={month.slice(0, 4)}
-                        currency={currency}
-                        revision={revision}
-                        selectMonth={setMonth}
-                      />
-                    </section>
                   </>
                 )}
                 {view === 'Recurring accounts' && (
@@ -1143,9 +1140,11 @@ export default function App() {
                                     );
                                     return effective ? (
                                       <small className="ach-label">
-                                        Effective amount for {monthLabel(month)}:{' '}
-                                        {fmt(effective.amount)}
-                                        {r.frequency === 'annual' ? ' / year' : ''}
+                                        Effective amount for {monthLabel(month)}
+                                        : {fmt(effective.amount)}
+                                        {r.frequency === 'annual'
+                                          ? ' / year'
+                                          : ''}
                                         {effective.override
                                           ? ' · this month only'
                                           : ` · default from ${effective.month}`}
@@ -1250,8 +1249,9 @@ export default function App() {
                                   <p className="ach-label">
                                     Older defaults stay here as history. Linked
                                     Planning records follow the effective amount
-                                    for their bill year; independent plans need to
-                                    be linked to this annual bill to follow it.
+                                    for their bill year; independent plans need
+                                    to be linked to this annual bill to follow
+                                    it.
                                   </p>
                                   {r.changes.map((c) => (
                                     <div key={c.id}>
@@ -1935,6 +1935,40 @@ export default function App() {
                               {a.csv_mapping && (
                                 <small>CSV mapping remembered</small>
                               )}
+                              <label className="account-bill-link">
+                                Monthly bill for statement totals
+                                <select
+                                  aria-label={`Monthly bill for ${a.name}`}
+                                  value={a.monthly_bill_id ?? ''}
+                                  onChange={(event) =>
+                                    void linkCardBill(a.id, event.target.value)
+                                  }
+                                >
+                                  <option value="">No linked bill</option>
+                                  {recurring
+                                    .filter(
+                                      (item) =>
+                                        item.kind === 'payable' &&
+                                        item.frequency === 'monthly' &&
+                                        Boolean(
+                                          item.due_day &&
+                                          item.payment_tracking_start,
+                                        ) &&
+                                        !item.ach_enabled &&
+                                        (item.id === a.monthly_bill_id ||
+                                          !accounts.some(
+                                            (other) =>
+                                              other.id !== a.id &&
+                                              other.monthly_bill_id === item.id,
+                                          )),
+                                    )
+                                    .map((item) => (
+                                      <option key={item.id} value={item.id}>
+                                        {item.name}
+                                      </option>
+                                    ))}
+                                </select>
+                              </label>
                             </div>
                             <label className="checkbox card-monitor">
                               <input
@@ -2087,6 +2121,15 @@ export default function App() {
             initial={importJob}
             categories={categories}
             currency={currency}
+            linkedBillName={
+              recurring.find(
+                (item) =>
+                  item.id ===
+                  accounts.find(
+                    (account) => account.id === importJob.account_id,
+                  )?.monthly_bill_id,
+              )?.name ?? null
+            }
             onClose={() => {
               setImportJob(null);
               refresh();

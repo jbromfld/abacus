@@ -52,6 +52,7 @@ def account_information(db):
             {
                 "id": account.id,
                 "name": account.name,
+                "monthly_bill_id": account.monthly_bill_id,
                 "stale_alert_enabled": account.stale_alert_enabled,
                 "csv_mapping": account.csv_mapping,
                 "last_information_date": through.isoformat() if through else None,

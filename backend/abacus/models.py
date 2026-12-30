@@ -171,6 +171,9 @@ class Account(Base):
     __tablename__ = "accounts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(120), unique=True)
+    monthly_bill_id: Mapped[str | None] = mapped_column(
+        ForeignKey("recurring.id", ondelete="SET NULL"), unique=True
+    )
     stale_alert_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
@@ -189,6 +192,14 @@ class StatementImport(Base):
     error: Mapped[str] = mapped_column(String(2000), default="")
     source: Mapped[dict] = mapped_column(JSON)
     rows: Mapped[list] = mapped_column(JSON, default=list)
+    bill_amount: Mapped[int | None] = mapped_column(BigInteger)
+    bill_amount_manual: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    bill_applied_recurring_id: Mapped[str | None] = mapped_column(
+        ForeignKey("recurring.id", ondelete="SET NULL")
+    )
+    bill_applied_period: Mapped[str | None] = mapped_column(String(7))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

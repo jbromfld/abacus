@@ -65,6 +65,35 @@ def occurrence(item, changes, period):
     }
 
 
+def next_unpaid_occurrence(db, item):
+    if item.kind != "payable" or item.frequency != "monthly" or item.ach_enabled:
+        return None
+    day, tracking = due_configuration(item)
+    if not day or not tracking:
+        return None
+    start = max(item.start_month, tracking.strftime("%Y-%m"))
+    end = item.end_month or "9998-12"
+    if start > end:
+        return None
+    changes = db.scalars(
+        select(AmountChange).where(AmountChange.recurring_id == item.id)
+    ).all()
+    paid = {
+        payment.period
+        for payment in db.scalars(
+            select(BillPayment).where(BillPayment.recurring_id == item.id)
+        )
+        if payment.paid_on is not None
+    }
+    month = start
+    while month <= end:
+        row = occurrence(item, changes, month)
+        if row and month not in paid:
+            return row
+        month = shift_month(month, 1)
+    return None
+
+
 def upcoming_dues(db):
     today = local_today()
     through = today + timedelta(days=30)
@@ -99,7 +128,7 @@ def upcoming_dues(db):
             "amount": debit.amount
             if debit
             else payment.amount
-            if confirmed
+            if payment
             else row["amount"],
             "paid": paid,
             "paid_on": debit.date.isoformat()

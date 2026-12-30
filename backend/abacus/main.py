@@ -438,39 +438,32 @@ def accounts(db: DB):
 
 @app.post("/api/accounts", status_code=201)
 def create_account(data: AccountIn, db: DB):
-    validate_monthly_bill_link(db, data.monthly_bill_id)
     return save(db, Account(), data.model_dump())
 
 
 @app.put("/api/accounts/{id}")
 def edit_account(id: str, data: AccountIn, db: DB):
     account = get(db, Account, id)
-    validate_monthly_bill_link(db, data.monthly_bill_id, account.id)
-    return save(db, account, data.model_dump(exclude_unset=True))
-
-
-def validate_monthly_bill_link(db, recurring_id, account_id=None):
-    if recurring_id is None:
-        return
-    item = get(db, Recurring, recurring_id)
     if (
-        item.kind != "payable"
-        or item.frequency != "monthly"
-        or not item.due_day
-        or not item.payment_tracking_start
-        or item.ach_enabled
+        "account_type" in data.model_fields_set
+        and account.account_type != data.account_type
     ):
-        raise HTTPException(
-            422,
-            "Choose a tracked monthly bill with a due day and manual payment tracking.",
+        linked_schedule = db.scalar(
+            select(Recurring.id).where(Recurring.account_id == account.id)
         )
-    query = select(Account.id).where(Account.monthly_bill_id == recurring_id)
-    if account_id:
-        query = query.where(Account.id != account_id)
-    if db.scalar(query):
-        raise HTTPException(
-            409, "This monthly bill is already linked to another account."
+        ach_schedule = db.scalar(
+            select(Recurring.id).where(Recurring.ach_account_id == account.id)
         )
+        if data.account_type == "bank" and linked_schedule:
+            raise HTTPException(
+                409,
+                "Unlink this card’s recurring bill before changing it to a bank account.",
+            )
+        if data.account_type == "credit_card" and ach_schedule:
+            raise HTTPException(
+                409, "Move this account’s ACH schedules to a bank account first."
+            )
+    return save(db, account, data.model_dump(exclude_unset=True))
 
 
 @app.patch("/api/accounts/{id}/monitoring")
@@ -501,8 +494,7 @@ def recurring(db: DB):
 @app.post("/api/recurring", status_code=201)
 def create_recurring(data: RecurringCreate, db: DB):
     category(db, data.category_id)
-    if data.ach_account_id:
-        get(db, Account, data.ach_account_id)
+    validate_recurring_accounts(db, data)
     item = Recurring(**due_settings(data))
     db.add(item)
     db.flush()
@@ -589,11 +581,10 @@ def confirm_bill_payment(id: str, period: str, data: BillPaymentIn, db: DB):
 @app.put("/api/recurring/{id}")
 def edit_recurring(id: str, data: RecurringIn, db: DB):
     category(db, data.category_id)
-    if data.ach_account_id:
-        get(db, Account, data.ach_account_id)
     item = db.scalar(select(Recurring).where(Recurring.id == id).with_for_update())
     if not item:
         raise HTTPException(404, "Record not found.")
+    validate_recurring_accounts(db, data, item.id)
     if data.start_month != item.start_month:
         defaults = db.scalars(
             select(AmountChange)
@@ -619,6 +610,33 @@ def edit_recurring(id: str, data: RecurringIn, db: DB):
     save(db, item, due_settings(data, item))
     record_due(db)
     return item
+
+
+def validate_recurring_accounts(db, data, recurring_id=None):
+    if data.ach_account_id:
+        account = get(db, Account, data.ach_account_id)
+        if account.account_type != "bank":
+            raise HTTPException(422, "Choose a bank account for ACH recording.")
+    if data.account_id is None:
+        return
+    account = get(db, Account, data.account_id)
+    if account.account_type != "credit_card":
+        raise HTTPException(422, "Choose a credit card account for this bill.")
+    if (
+        data.kind != "payable"
+        or data.frequency != "monthly"
+        or not data.due_day
+        or data.ach_enabled
+    ):
+        raise HTTPException(
+            422,
+            "A credit card must link to a manual monthly payable with a due day.",
+        )
+    query = select(Recurring.id).where(Recurring.account_id == data.account_id)
+    if recurring_id:
+        query = query.where(Recurring.id != recurring_id)
+    if db.scalar(query):
+        raise HTTPException(409, "This credit card already has a recurring bill.")
 
 
 @app.put("/api/recurring/{id}/amount")

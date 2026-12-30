@@ -51,29 +51,33 @@ Ollama to be reachable.
 | DELETE | `/api/categories/{id}` | Delete when references permit |
 | PATCH | `/api/categories/{id}/guide` | Set `monthly_guide` in minor units, or `null` to clear |
 | GET | `/api/spending/averages` | Required `end`; optional repeated `category_ids`; means, sample/partial counts, included/excluded months, guide suggestions |
-| GET | `/api/accounts` | Named bank/card accounts, optional `monthly_bill_id`, saved `csv_mapping`, freshness dates/flags |
-| POST | `/api/accounts` | Create with `name`, optional `stale_alert_enabled` and `monthly_bill_id` |
-| PUT | `/api/accounts/{id}` | Edit name/monitoring/bill link; omitted fields preserve current values |
+| GET | `/api/accounts` | Named bank/card accounts with canonical `id`, `account_type`, saved `csv_mapping`, and freshness dates/flags |
+| POST | `/api/accounts` | Create with `name`, `account_type` (`bank` or `credit_card`), and optional `stale_alert_enabled` |
+| PUT | `/api/accounts/{id}` | Edit name/type/monitoring; omitted fields preserve current values |
 | PATCH | `/api/accounts/{id}/monitoring` | Set `stale_alert_enabled` |
 | DELETE | `/api/accounts/{id}` | Delete when references permit |
 
 Guides are informational. They do not change forecast or savings calculations.
 Accounts are named local records, not connected financial institutions.
-`monthly_bill_id` links an account to one tracked, manual monthly payable with a
-due day. Clearing it disables statement bill suggestions for that account.
+The account `id` is the canonical identity used by statement imports and card
+bill occurrences. A recurring monthly payable links to that account through its
+optional `account_id`; schedule and payment records keep their own internal
+recurring IDs. Statement imports accept credit card account IDs only in the UI.
+Credit cards without a linked recurring bill can still be imported, but cannot
+apply a statement total to Upcoming monthly bills until a bill is linked.
 
 ## Recurring schedules, ACH, and paid status
 
 | Method | Path | Purpose / inputs |
 | --- | --- | --- |
-| GET | `/api/recurring` | Schedules with amount `changes` |
-| POST | `/api/recurring` | Create schedule plus initial `amount`; may catch up due configured ACH actuals |
-| PUT | `/api/recurring/{id}` | Edit schedule fields; amount history remains separately managed |
+| GET | `/api/recurring` | Schedules with amount `changes` and optional linked card `account_id` |
+| POST | `/api/recurring` | Create schedule plus initial `amount`; optional `account_id` links a credit card; may catch up due configured ACH actuals |
+| PUT | `/api/recurring/{id}` | Edit schedule fields and optional linked card `account_id`; amount history remains separately managed |
 | DELETE | `/api/recurring/{id}` | Remove schedule and linked confirmations/occurrence identities; actual transactions remain |
 | PUT | `/api/recurring/{id}/amount` | Upsert `{month,amount,override}`; `override=false` is an effective default |
 | DELETE | `/api/recurring/{id}/amount/{change_id}` | Remove an override/default except the initial default |
 | POST | `/api/recurring/record-due` | Idempotently catch up due ACH actuals; writes actual transactions |
-| GET | `/api/recurring/dues` | Today/window, upcoming and overdue monthly occurrences, annual summaries, history |
+| GET | `/api/recurring/dues` | Today/window, upcoming and overdue occurrences with canonical card `account_id` where linked, annual summaries, history |
 | PUT | `/api/recurring/{id}/payments/{period}` | Idempotent manual paid-status update: `{paid,paid_on}` |
 
 Schedule fields: `name`, `kind` (`payable`/`receivable`), `frequency`

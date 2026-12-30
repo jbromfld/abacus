@@ -44,8 +44,8 @@ class AccountIn(BaseModel):
     name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
     ]
+    account_type: Literal["bank", "credit_card"] = "bank"
     stale_alert_enabled: bool = False
-    monthly_bill_id: str | None = None
 
 
 class CardMonitoringIn(BaseModel):
@@ -67,6 +67,7 @@ class RecurringIn(BaseModel):
     ach_day: int | None = Field(default=None, ge=1, le=31)
     ach_start_month: Month | None = None
     ach_account_id: str | None = None
+    account_id: str | None = None
 
     @model_validator(mode="after")
     def valid(self):

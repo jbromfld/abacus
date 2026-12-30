@@ -327,8 +327,8 @@ def apply_bill_amount(id: str, db: DB):
         raise HTTPException(422, "The statement total must be greater than zero.")
     account = db.get(Account, job.account_id)
     item = (
-        db.get(Recurring, account.monthly_bill_id)
-        if account and account.monthly_bill_id
+        db.scalar(select(Recurring).where(Recurring.account_id == account.id))
+        if account and account.account_type == "credit_card"
         else None
     )
     if not item:

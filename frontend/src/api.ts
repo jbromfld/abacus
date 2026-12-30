@@ -34,6 +34,7 @@ export type Recurring = {
   ach_day: number | null;
   ach_start_month: string | null;
   ach_account_id: string | null;
+  account_id: string | null;
   changes: Change[];
 };
 export type Transaction = Omit<Contract.TransactionOut, 'import_id'> & {
@@ -186,6 +187,7 @@ export async function loadImport(id: string): Promise<ImportJob> {
 
 export type BillOccurrence = {
   recurring_id: string;
+  account_id: string | null;
   period: string;
   name: string;
   category_id: string | null;

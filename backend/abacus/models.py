@@ -127,6 +127,9 @@ class Recurring(Base):
     ach_day: Mapped[int | None] = mapped_column(Integer)
     ach_start_month: Mapped[str | None] = mapped_column(String(7))
     ach_account_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id"))
+    account_id: Mapped[str | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), unique=True
+    )
     __table_args__ = (
         CheckConstraint("kind IN ('payable','receivable')"),
         CheckConstraint("frequency IN ('monthly','annual')"),
@@ -171,13 +174,18 @@ class Account(Base):
     __tablename__ = "accounts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(120), unique=True)
-    monthly_bill_id: Mapped[str | None] = mapped_column(
-        ForeignKey("recurring.id", ondelete="SET NULL"), unique=True
+    account_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="bank", server_default="bank"
     )
     stale_alert_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
     csv_mapping: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "account_type IN ('bank', 'credit_card')", name="ck_accounts_account_type"
+        ),
+    )
 
 
 class StatementImport(Base):

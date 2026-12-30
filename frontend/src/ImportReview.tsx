@@ -8,6 +8,7 @@ export default function ImportReview({
   initial,
   categories,
   currency,
+  accountName = null,
   linkedBillName = null,
   onClose,
   onChanged,
@@ -15,6 +16,7 @@ export default function ImportReview({
   initial: ImportJob;
   categories: Category[];
   currency: string;
+  accountName?: string | null;
   linkedBillName?: string | null;
   onClose: () => void;
   onChanged: (update?: ImportUpdate) => void;
@@ -612,6 +614,13 @@ export default function ImportReview({
             }}
           />
         </section>
+      )}
+      {accountName && !linkedBillName && job.status !== 'undone' && (
+        <p className="notice" role="status">
+          {accountName} has no recurring bill linked yet. You can import this
+          statement now; link its monthly payable in Recurring accounts to
+          enable applying the statement total to Upcoming monthly bills.
+        </p>
       )}
       {job.status === 'committed' && job.commit_summary && (
         <p className="notice" role="status">

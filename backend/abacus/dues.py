@@ -57,6 +57,7 @@ def occurrence(item, changes, period):
     # Stored amounts are full yearly totals, even for distributed forecasts.
     return {
         "recurring_id": item.id,
+        "account_id": item.account_id,
         "period": period,
         "name": item.name,
         "category_id": item.category_id,

@@ -350,8 +350,10 @@ PDFs are supported; scanned PDFs require another export because OCR is unavailab
 
 ### Upload and map
 
-1. Choose one or more files. Set default card and statement period, then check each
-   queued file's account/period, especially for a multi-month batch.
+1. Choose one or more files. The card choices come from credit card accounts in
+   **Settings → Bank & card accounts**. Set default card and statement period,
+   then check each queued file's account/period, especially for a multi-month
+   batch.
 2. Upload sequentially. One failure leaves other files available. **Stop after
    current file** pauses the queue; retry pending/failed entries without uploading
    successful ones again. There is no watched-folder or cron ingestion feature.
@@ -383,9 +385,12 @@ empty categories, or label rows manually. **Add review row** allows manual repai
 Zero-amount rows start unchecked; correct/select them if they should be saved.
 Invalid unchecked rows do not block valid selected rows.
 
-In **Settings → Bank & card accounts**, link a card to one tracked monthly bill.
-The review then calculates purchases minus refunds across valid statement rows,
-including rows not selected for transaction saving; payments and fees are excluded.
+Add a credit card in **Settings → Bank & card accounts**, then link it to its
+tracked monthly payable in **Recurring accounts**. Statement imports use the
+credit card account listed in Settings; that same account identity appears on
+its upcoming bill. The review calculates purchases minus refunds across valid
+statement rows, including rows not selected for transaction saving; payments and
+fees are excluded.
 Edit that total if the statement needs a correction, then choose **Apply to next
 unpaid … bill** to confirm it. The action is available after **Validate & save
 review** (or saves the review first when you choose it directly) and does not
@@ -511,11 +516,12 @@ edit, or forget rules. The heading shows the number of saved rules.
 - **Enable Budget advisor in the main menu:** optional; disabling chat does not
   disable PDF extraction or delete the model setting.
 - **Planning categories:** add, rename, or delete planning labels.
-- **Bank & card accounts:** add/rename/delete named accounts; names are not bank
-  connections. Accounts/categories referenced by financial records may need those
-  references resolved before deletion. Deleting a category also removes its payee
-  rules. Link a card to a tracked monthly bill to suggest statement totals during
-  import review. Deleting a statement does not erase the card's CSV profile.
+- **Bank & card accounts:** add/rename/delete named bank and credit card accounts;
+  names are not bank connections. Statement imports use credit cards from this
+  list. Link each card to its tracked monthly payable in **Recurring accounts**
+  to enable statement total suggestions. Accounts/categories referenced by
+  financial records may need those references resolved before deletion. Deleting
+  a statement does not erase the card's CSV profile.
 - **Alert after 30 days:** opt in per account. Exactly 30 days is current; more than
   30 is stale. An account with no evidence warns immediately. Saved dated transactions
   and committed statement coverage establish freshness; old cycles imported today

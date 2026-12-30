@@ -186,6 +186,9 @@ export default function App() {
     importRevision,
   );
   const imports = importPage.items;
+  const statementAccounts = accounts.filter(
+    (account) => account.account_type === 'credit_card',
+  );
   const [models, setModels] = useState<{ models: string[]; error: string }>({
     models: [],
     error: '',
@@ -286,34 +289,33 @@ export default function App() {
       setMonitoring(null);
     }
   };
-  const linkCardBill = async (id: string, recurringId: string) => {
-    const card = accounts.find((item) => item.id === id);
-    if (!card) return;
-    try {
-      await api(`/accounts/${id}`, 'PUT', {
-        name: card.name,
-        stale_alert_enabled: card.stale_alert_enabled,
-        monthly_bill_id: recurringId || null,
-      });
-      setAccounts((items) =>
-        items.map((item) =>
-          item.id === id
-            ? { ...item, monthly_bill_id: recurringId || null }
-            : item,
-        ),
-      );
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
-  const staleCards = accounts.filter((card) => card.stale);
+  const staleCards = accounts.filter(
+    (account) => account.account_type === 'credit_card' && account.stale,
+  );
   const categoryOptions = [
     { value: '', label: 'Choose category' },
     ...categories.map((c) => ({ value: c.id, label: c.name })),
   ];
   const accountOptions = [
     { value: '', label: 'Choose account' },
-    ...accounts.map((c) => ({ value: c.id, label: c.name })),
+    ...accounts.map((account) => ({ value: account.id, label: account.name })),
+  ];
+  const bankAccountOptions = [
+    { value: '', label: 'Choose account' },
+    ...accounts
+      .filter((account) => account.account_type === 'bank')
+      .map((account) => ({ value: account.id, label: account.name })),
+  ];
+  const creditCardOptions = (currentAccountId?: string | null) => [
+    { value: '', label: 'No linked credit card' },
+    ...accounts
+      .filter(
+        (account) =>
+          account.account_type === 'credit_card' &&
+          (account.id === currentAccountId ||
+            !recurring.some((item) => item.account_id === account.id)),
+      )
+      .map((account) => ({ value: account.id, label: account.name })),
   ];
   const amountField = (amount?: number): Field => ({
     name: 'amount',
@@ -361,6 +363,19 @@ export default function App() {
           value: r?.category_id ?? '',
           options: categoryOptions,
           required: false,
+        },
+        {
+          name: 'account_id',
+          label: 'Credit card account',
+          value: r?.account_id ?? '',
+          options: creditCardOptions(r?.account_id),
+          required: false,
+          showWhen: {
+            kind: 'payable',
+            frequency: 'monthly',
+            ach_enabled: 'false',
+          },
+          hint: 'Links this monthly bill to the credit card used for statement imports.',
         },
         ...(!r
           ? [
@@ -434,7 +449,7 @@ export default function App() {
           name: 'ach_account_id',
           label: 'ACH bank account',
           value: r?.ach_account_id ?? '',
-          options: accountOptions,
+          options: bankAccountOptions,
           required: false,
           hint: 'Add a named bank account in Settings. Required when automatic ACH recording is enabled.',
         },
@@ -476,6 +491,7 @@ export default function App() {
           ach_enabled: d.ach_enabled === 'on',
           ach_day: d.ach_day ? Number(d.ach_day) : null,
           ach_account_id: d.ach_account_id || null,
+          account_id: d.account_id || null,
           ach_start_month: d.ach_start_month || null,
           start_month: d.start_month,
           end_month: d.end_month || null,
@@ -568,15 +584,42 @@ export default function App() {
         );
       },
     });
-  const manageName = (type: 'categories' | 'accounts', item?: Category) =>
+  const manageName = (
+    type: 'categories' | 'accounts',
+    item?: Category | Account,
+  ) =>
     setEditor({
       title: `${item ? 'Edit' : 'Add'} ${type === 'categories' ? 'category' : 'bank or card account'}`,
-      fields: [{ name: 'name', label: 'Name', value: item?.name }],
+      fields: [
+        { name: 'name', label: 'Name', value: item?.name },
+        ...(type === 'accounts'
+          ? [
+              {
+                name: 'account_type',
+                label: 'Account type',
+                value:
+                  item && 'account_type' in item ? item.account_type : 'bank',
+                options: [
+                  { value: 'bank', label: 'Bank account' },
+                  { value: 'credit_card', label: 'Credit card' },
+                ],
+              },
+            ]
+          : []),
+      ],
       submit: async (d) => {
         await api(
           '/' + type + (item ? '/' + item.id : ''),
           item ? 'PUT' : 'POST',
-          d,
+          type === 'accounts'
+            ? {
+                ...d,
+                stale_alert_enabled:
+                  item && 'stale_alert_enabled' in item
+                    ? item.stale_alert_enabled
+                    : false,
+              }
+            : d,
         );
       },
     });
@@ -1035,6 +1078,7 @@ export default function App() {
                       <UpcomingBills
                         currency={currency}
                         categories={categories}
+                        accounts={accounts}
                         revision={revision}
                         onAdd={() => openRecurring()}
                         onEdit={(id) => {
@@ -1189,6 +1233,15 @@ export default function App() {
                                         )?.name
                                       }{' '}
                                       · from {r.ach_start_month}
+                                    </small>
+                                  )}
+                                  {r.account_id && (
+                                    <small className="ach-label">
+                                      Statement account ·{' '}
+                                      {accounts.find(
+                                        (account) =>
+                                          account.id === r.account_id,
+                                      )?.name ?? 'credit card'}
                                     </small>
                                   )}
                                 </div>
@@ -1910,9 +1963,9 @@ export default function App() {
                           <div>
                             <h2>Bank & card accounts</h2>
                             <p>
-                              Add a bank account for ACH debits or a card for
-                              statement imports. Check a card to show in-app
-                              alerts when information is over 30 days old.
+                              Add a bank account for ACH debits or a credit card
+                              for statement imports. Link each card to its
+                              monthly bill from Recurring accounts.
                             </p>
                           </div>
                           <button
@@ -1928,6 +1981,11 @@ export default function App() {
                             <div className="grow">
                               <strong>{a.name}</strong>
                               <small>
+                                {a.account_type === 'credit_card'
+                                  ? `Credit card · ${recurring.find((item) => item.account_id === a.id)?.name ?? 'no recurring bill linked'}`
+                                  : 'Bank account'}
+                              </small>
+                              <small>
                                 {a.last_information_date
                                   ? `Information through ${a.last_information_date}`
                                   : 'No saved information yet'}
@@ -1935,53 +1993,21 @@ export default function App() {
                               {a.csv_mapping && (
                                 <small>CSV mapping remembered</small>
                               )}
-                              <label className="account-bill-link">
-                                Monthly bill for statement totals
-                                <select
-                                  aria-label={`Monthly bill for ${a.name}`}
-                                  value={a.monthly_bill_id ?? ''}
-                                  onChange={(event) =>
-                                    void linkCardBill(a.id, event.target.value)
-                                  }
-                                >
-                                  <option value="">No linked bill</option>
-                                  {recurring
-                                    .filter(
-                                      (item) =>
-                                        item.kind === 'payable' &&
-                                        item.frequency === 'monthly' &&
-                                        Boolean(
-                                          item.due_day &&
-                                          item.payment_tracking_start,
-                                        ) &&
-                                        !item.ach_enabled &&
-                                        (item.id === a.monthly_bill_id ||
-                                          !accounts.some(
-                                            (other) =>
-                                              other.id !== a.id &&
-                                              other.monthly_bill_id === item.id,
-                                          )),
-                                    )
-                                    .map((item) => (
-                                      <option key={item.id} value={item.id}>
-                                        {item.name}
-                                      </option>
-                                    ))}
-                                </select>
-                              </label>
                             </div>
-                            <label className="checkbox card-monitor">
-                              <input
-                                type="checkbox"
-                                checked={a.stale_alert_enabled}
-                                disabled={monitoring !== null}
-                                onChange={(e) =>
-                                  void monitorCard(a.id, e.target.checked)
-                                }
-                                aria-label={`Alert when ${a.name} information is over 30 days old`}
-                              />
-                              Alert after 30 days
-                            </label>
+                            {a.account_type === 'credit_card' && (
+                              <label className="checkbox card-monitor">
+                                <input
+                                  type="checkbox"
+                                  checked={a.stale_alert_enabled}
+                                  disabled={monitoring !== null}
+                                  onChange={(e) =>
+                                    void monitorCard(a.id, e.target.checked)
+                                  }
+                                  aria-label={`Alert when ${a.name} information is over 30 days old`}
+                                />
+                                Alert after 30 days
+                              </label>
+                            )}
                             <button
                               className="icon"
                               aria-label={`Edit ${a.name}`}
@@ -2002,7 +2028,8 @@ export default function App() {
                         ))}
                         {!accounts.length && (
                           <p className="muted pad">
-                            Add a named card to start tracking actual spending.
+                            Add a bank account or credit card to start tracking
+                            account activity.
                           </p>
                         )}
                       </section>
@@ -2104,7 +2131,7 @@ export default function App() {
         {uploading && (
           <BatchUploadDialog
             latestReview={importUpdate}
-            accounts={accounts}
+            accounts={statementAccounts}
             month={uploadPeriod ?? actualMonth}
             initialAccount={uploadAccount}
             onClose={() => setUploading(false)}
@@ -2121,14 +2148,13 @@ export default function App() {
             initial={importJob}
             categories={categories}
             currency={currency}
+            accountName={
+              accounts.find((account) => account.id === importJob.account_id)
+                ?.name ?? null
+            }
             linkedBillName={
-              recurring.find(
-                (item) =>
-                  item.id ===
-                  accounts.find(
-                    (account) => account.id === importJob.account_id,
-                  )?.monthly_bill_id,
-              )?.name ?? null
+              recurring.find((item) => item.account_id === importJob.account_id)
+                ?.name ?? null
             }
             onClose={() => {
               setImportJob(null);

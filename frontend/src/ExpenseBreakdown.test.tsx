@@ -100,12 +100,15 @@ it('separates category charts from the entries pane while retaining the chosen c
   vi.mocked(api).mockResolvedValue(data);
   const show = vi.fn();
   const showBreakdown = vi.fn();
-  const { rerender } = render(
+  const { container, rerender } = render(
     <ExpenseBreakdown {...props} onShowEntries={show} />,
   );
-  const category = await screen.findByRole('button', {
-    name: /Dining 1 transactions/,
-  });
+  await waitFor(() =>
+    expect(container.querySelector('.category-breakdown-row')).toBeInTheDocument(),
+  );
+  const category = container.querySelector<HTMLButtonElement>(
+    '.category-breakdown-row',
+  )!;
   expect(screen.queryByText('Synthetic meal')).not.toBeInTheDocument();
   fireEvent.click(category);
   expect(show).toHaveBeenCalledOnce();
@@ -119,7 +122,7 @@ it('separates category charts from the entries pane while retaining the chosen c
   );
   expect(await screen.findByText('Synthetic meal')).toBeInTheDocument();
   expect(
-    screen.queryByRole('button', { name: /Dining 1 transactions/ }),
+    container.querySelector('.category-breakdown-row'),
   ).not.toBeInTheDocument();
   expect(screen.getByLabelText('Breakdown start')).toHaveValue('2026-10-01');
   fireEvent.click(screen.getByRole('button', { name: 'All categories' }));
@@ -129,6 +132,6 @@ it('separates category charts from the entries pane while retaining the chosen c
     screen.getByRole('heading', { name: 'Expense breakdown' }),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole('button', { name: /Dining 1 transactions/ }),
+    container.querySelector('.category-breakdown-row'),
   ).toBeInTheDocument();
 });

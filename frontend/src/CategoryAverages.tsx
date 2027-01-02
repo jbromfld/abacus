@@ -185,15 +185,15 @@ export default function CategoryAverages({
               </strong>
             </div>
             <p>
-              {data.sample_count} recorded past{' '}
+              {data.sample_count} eligible past{' '}
               {data.sample_count === 1 ? 'month' : 'months'} ·{' '}
               {monthLabel(data.window_start, true)} –{' '}
               {monthLabel(data.window_end, true)}
               {data.partial_month_count > 0 && (
                 <small className="red">
-                  Includes {data.partial_month_count} incomplete{' '}
-                  {data.partial_month_count === 1 ? 'month' : 'months'}; the
-                  mean may be understated.
+                  Includes {data.partial_month_count} month
+                  {data.partial_month_count === 1 ? '' : 's'} with unpaid tracked
+                  bills.
                 </small>
               )}
             </p>
@@ -246,10 +246,11 @@ export default function CategoryAverages({
               </table>
             </div>
             <p>
-              Missing, current, and future months are excluded. Explicitly
-              complete zero-spending months count. Refunds reduce the mean; card
-              payments and transfers do not count. Negative means suggest a zero
-              guide.
+              Current and future months, plus past months with no recorded
+              spending and unpaid tracked bills, are excluded. Months with all
+              tracked bills paid count even with zero spending. Refunds reduce
+              the mean; card payments and transfers do not count. Negative
+              means suggest a zero guide.
             </p>
           </details>
         </>

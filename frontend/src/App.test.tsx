@@ -43,8 +43,7 @@ it('never displays November totals under December after its request fails, and s
         lines: [],
         actual: {
           expenses: 0,
-          status: 'missing',
-          marked_complete: false,
+          status: 'complete',
           transaction_count: 0,
         },
         actual_deficit: false,
@@ -116,8 +115,7 @@ it('keeps advisor messages, drafts and in-flight replies mounted while saving a 
     lines: [],
     actual: {
       expenses: 0,
-      status: 'missing',
-      marked_complete: false,
+      status: 'complete',
       transaction_count: 0,
     },
     actual_deficit: false,
@@ -260,8 +258,7 @@ it('keeps transactions mounted through minute timers and manual refreshes while 
     lines: [],
     actual: {
       expenses: 1000,
-      status: 'partial',
-      marked_complete: false,
+      status: 'complete',
       transaction_count: 1,
     },
     actual_deficit: false,

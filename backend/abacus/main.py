@@ -62,7 +62,6 @@ from .models import (
     AmountChange,
     BillPayment,
     Category,
-    MonthStatus,
     Plan,
     Recurring,
     RecurringDebit,
@@ -85,7 +84,6 @@ from .schemas import (
     CategoryGuideIn,
     CategoryIn,
     ChangeIn,
-    CompleteIn,
     Month,
     RecurringCreate,
     RecurringIn,
@@ -769,9 +767,7 @@ def trends(
                 )
         by_category = {
             c.id: {
-                "actual": None
-                if recorded["status"] == "missing"
-                else actuals.totals.get(month, {}).get(c.id, 0),
+                "actual": actuals.totals.get(month, {}).get(c.id, 0),
                 "forecast": totals.get(c.id, 0),
             }
             for c in cats
@@ -786,9 +782,7 @@ def trends(
                     if selected is None or key in selected
                 ),
                 "income": values["income"],
-                "actual": None
-                if recorded["status"] == "missing"
-                else recorded["expenses"],
+                "actual": recorded["expenses"],
                 "status": recorded["status"],
                 "categories": by_category,
             }
@@ -813,13 +807,6 @@ def breakdown(
         return expense_breakdown(db, start, end, basis)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
-
-
-@app.put("/api/months/{month}")
-def complete(month: Month, data: CompleteIn, db: DB):
-    return save(
-        db, db.get(MonthStatus, month) or MonthStatus(month=month), data.model_dump()
-    )
 
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"

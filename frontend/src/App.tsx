@@ -74,6 +74,10 @@ const colors = [
   '#8a8d96',
 ];
 const kinds = ['purchase', 'refund', 'fee', 'payment', 'transfer'];
+const lastDayOfMonth = (month: string) => {
+  const [year, number] = month.split('-').map(Number);
+  return `${month}-${String(new Date(year, number, 0).getDate()).padStart(2, '0')}`;
+};
 
 function Empty({
   title,
@@ -136,6 +140,35 @@ export default function App() {
   const [scrollToBreakdown, setScrollToBreakdown] = useState(false);
   const [currentActual, setCurrentActual] = useState(false);
   const actualMonth = actualMonthFor(month, currentActual);
+  const [transactionRange, setTransactionRange] = useState(() => {
+    const initialMonth = actualMonthFor(monthNow(), false);
+    return {
+      month: initialMonth,
+      start: `${initialMonth}-01`,
+      end: lastDayOfMonth(initialMonth),
+    };
+  });
+  useEffect(() => {
+    setTransactionRange({
+      month: actualMonth,
+      start: `${actualMonth}-01`,
+      end: lastDayOfMonth(actualMonth),
+    });
+  }, [actualMonth]);
+  const activeTransactionRange =
+    transactionRange.month === actualMonth
+      ? transactionRange
+      : {
+          month: actualMonth,
+          start: `${actualMonth}-01`,
+          end: lastDayOfMonth(actualMonth),
+        };
+  const transactionRangeError =
+    !activeTransactionRange.start || !activeTransactionRange.end
+      ? 'Choose both transaction range dates.'
+      : activeTransactionRange.start > activeTransactionRange.end
+        ? 'Choose an end date on or after the transaction start date.'
+        : '';
   const [actualReport, setActualReport] = useState<Forecast | null>(null);
   const [actualLoading, setActualLoading] = useState(true);
   const [actualError, setActualError] = useState('');
@@ -171,13 +204,20 @@ export default function App() {
   const [selectedCats, setSelectedCats] = useState<string[]>([]);
   const [overlay, setOverlay] = useState(true);
   const [query, setQuery] = useState('');
+  const transactionParams = new URLSearchParams({
+    start: activeTransactionRange.start,
+    end: activeTransactionRange.end,
+    q: query,
+  });
   const [transactionCategory, setTransactionCategory] = useState('all');
   const [selectedTransactions, setSelectedTransactions] = useState<
     Record<string, number>
   >({});
   const transactionPage = usePagedRecords<Transaction>(
-    `/transactions?month=${actualMonth}&q=${encodeURIComponent(query)}`,
-    view === 'Spending' && spendingMode === 'transactions',
+    `/transactions?${transactionParams}`,
+    view === 'Spending' &&
+      spendingMode === 'transactions' &&
+      !transactionRangeError,
     transactionRevision,
   );
   const transactions = transactionPage.items;
@@ -638,8 +678,7 @@ export default function App() {
     setImportJob(j);
   };
   const actualData = actualReport?.month === actualMonth ? actualReport : null;
-  const actualBusy = actualLoading && !actualData;
-  const filteredTransactions = (actualData ? transactions : []).filter((t) => {
+  const filteredTransactions = transactions.filter((t) => {
     const matchesQuery = t.description
       .toLowerCase()
       .includes(query.toLowerCase());
@@ -653,6 +692,9 @@ export default function App() {
   const allFilteredTransactionsSelected =
     filteredTransactions.length > 0 &&
     filteredTransactions.every((t) => t.id in selectedTransactions);
+  useEffect(() => {
+    setSelectedTransactions({});
+  }, [activeTransactionRange.start, activeTransactionRange.end]);
   const filteredSelectedTotal = filteredTransactions.reduce(
     (total, t) => total + (selectedTransactions[t.id] ?? 0),
     0,
@@ -794,6 +836,7 @@ export default function App() {
                 </p>
               </div>
               {view !== 'Settings' &&
+                view !== 'Overview' &&
                 !(view === 'Spending' && spendingMode === 'historical') && (
                   <div className="month-picker">
                     <button
@@ -949,23 +992,27 @@ export default function App() {
                         <strong>
                           {actualData ? fmt(actualData.actual.expenses) : '…'}
                         </strong>
-                        <small>
-                          {monthLabel(actualMonth, true)} ·{' '}
-                          {actualData
-                            ? `${actualData.actual.transaction_count} transactions · ${actualData.actual.status}`
-                            : 'Loading…'}
-                        </small>
-                        <label
-                          className="checkbox actual-month-toggle"
-                          title="Checked uses the selected budget month; unchecked uses its previous month"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={currentActual}
-                            onChange={(e) => setCurrentActual(e.target.checked)}
-                          />
-                          Current month
-                        </label>
+                        <div className="actual-stat-detail">
+                          <small>
+                            {monthLabel(actualMonth, true)} ·{' '}
+                            {actualData
+                              ? `${actualData.actual.transaction_count} transactions · ${actualData.actual.status}`
+                              : 'Loading…'}
+                          </small>
+                          <label
+                            className="checkbox actual-month-toggle"
+                            title="Checked uses the selected budget month; unchecked uses its previous month"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={currentActual}
+                              onChange={(e) =>
+                                setCurrentActual(e.target.checked)
+                              }
+                            />
+                            Current month
+                          </label>
+                        </div>
                         <button
                           className="text-button stat-drill"
                           onClick={() => {
@@ -1431,13 +1478,6 @@ export default function App() {
                           actualMonth={actualMonth}
                           currentActual={currentActual}
                           onCurrentActualChange={setCurrentActual}
-                          onMonthChange={(value, basis) =>
-                            setMonth(
-                              basis === 'actual' && !currentActual
-                                ? shiftMonth(value, 1)
-                                : value,
-                            )
-                          }
                           currency={currency}
                           revision={revision}
                           view={
@@ -1458,10 +1498,8 @@ export default function App() {
                           <div>
                             <h2>Transactions</h2>
                             <p>
-                              {monthLabel(actualMonth)} ·{' '}
-                              {actualBusy
-                                ? 'loading…'
-                                : (actualData?.actual.status ?? 'unavailable')}
+                              {activeTransactionRange.start} –{' '}
+                              {activeTransactionRange.end}
                             </p>
                           </div>
                           <div className="transactions-heading-actions">
@@ -1475,35 +1513,18 @@ export default function App() {
                               />
                               Current month
                             </label>
-                            <label className="checkbox">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  actualData?.actual.marked_complete ?? false
-                                }
-                                disabled={actualBusy || !actualData}
-                                onChange={(e) =>
-                                  void act(() =>
-                                    api('/months/' + actualMonth, 'PUT', {
-                                      complete: e.target.checked,
-                                    }),
-                                  )
-                                }
-                              />
-                              Actuals complete for this month
-                            </label>
                             <div className="button-group">
                               <button
                                 className="secondary"
                                 aria-label="Refresh spending data"
-                                disabled={loading || actualLoading}
+                                disabled={transactionPage.loading}
                                 onClick={refresh}
                               >
                                 <RotateCcw
                                   size={16}
-                                  className={actualLoading ? 'spin' : ''}
+                                  className={transactionPage.loading ? 'spin' : ''}
                                 />
-                                {actualLoading ? 'Refreshing…' : 'Refresh'}
+                                {transactionPage.loading ? 'Refreshing…' : 'Refresh'}
                               </button>
                               <button onClick={() => openTransaction()}>
                                 <Plus size={16} />
@@ -1512,7 +1533,54 @@ export default function App() {
                             </div>
                           </div>
                         </div>
-                        {transactionPage.error && (
+                        <div className="transaction-date-controls">
+                          <label>
+                            From
+                            <input
+                              aria-label="Transaction start date"
+                              type="date"
+                              value={activeTransactionRange.start}
+                              onChange={(event) =>
+                                setTransactionRange({
+                                  ...activeTransactionRange,
+                                  start: event.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <label>
+                            Through
+                            <input
+                              aria-label="Transaction end date"
+                              type="date"
+                              value={activeTransactionRange.end}
+                              onChange={(event) =>
+                                setTransactionRange({
+                                  ...activeTransactionRange,
+                                  end: event.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <button
+                            className="secondary small"
+                            onClick={() =>
+                              setTransactionRange({
+                                month: actualMonth,
+                                start: `${actualMonth}-01`,
+                                end: lastDayOfMonth(actualMonth),
+                              })
+                            }
+                          >
+                            Reset to selected month
+                          </button>
+                        </div>
+                        {transactionRangeError && (
+                          <p className="notice danger" role="alert">
+                            {transactionRangeError}
+                          </p>
+                        )}
+                        {!transactionRangeError && transactionPage.error && (
                           <p role="alert">{transactionPage.error}</p>
                         )}
                         <div
@@ -1566,7 +1634,7 @@ export default function App() {
                             </button>
                           </div>
                         )}
-                        {actualBusy ? (
+                        {transactionRangeError ? null : transactionPage.loading ? (
                           <p className="muted pad" role="status">
                             Loading transactions…
                           </p>

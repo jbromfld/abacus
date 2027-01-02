@@ -45,9 +45,9 @@ export type Trend = {
   month: string;
   forecast: number;
   income: number;
-  actual: number | null;
+  actual: number;
   status: string;
-  categories: Record<string, { actual: number | null; forecast: number }>;
+  categories: Record<string, { actual: number; forecast: number }>;
 };
 export type ReviewRow = {
   date: string;
@@ -331,7 +331,6 @@ export type AdvisorSpendingComparison = {
   last_month_minor: number | null;
   change_minor: number | null;
   partial_month_count: number;
-  missing_month_count: number;
 };
 export type AdvisorSpendingHistory = {
   start_month: string;
@@ -340,13 +339,13 @@ export type AdvisorSpendingHistory = {
   basis: string;
   categories: {
     category: string;
-    monthly_net_minor: (number | null)[];
+    monthly_net_minor: number[];
     comparisons: AdvisorSpendingComparison[];
   }[];
   payees: {
     payee: string;
     category: string;
-    monthly_net_minor: (number | null)[];
+    monthly_net_minor: number[];
     comparisons: AdvisorSpendingComparison[];
   }[];
   payee_limit: number;

@@ -296,6 +296,7 @@ export default function Planning({
     null,
   );
   const [annual, setAnnual] = useState(false);
+  const [showPaidPlans, setShowPaidPlans] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -326,6 +327,10 @@ export default function Planning({
   }, [initialDraft, onDraftUsed]);
   const fmt = (n: number | null) =>
     n === null ? 'Not set' : money(n, currency);
+  const paidPlans = data?.plans.filter((item) => item.status === 'paid') ?? [];
+  const visiblePlans = data?.plans.filter(
+    (item) => showPaidPlans || item.status !== 'paid',
+  ) ?? [];
   const remove = async (item: PlanItem) => {
     if (
       !window.confirm(
@@ -378,7 +383,8 @@ export default function Planning({
               <span className="stat-label">Planned</span>
               <strong>{fmt(data.total_planned)}</strong>
               <small>
-                {data.plans.length} plans · {fmt(data.set_aside)} set aside
+                {data.plans.length - paidPlans.length} plans ·{' '}
+                {fmt(data.set_aside)} set aside
               </small>
             </div>
             <div className="stat balance">
@@ -400,6 +406,18 @@ export default function Planning({
                 </p>
               </div>
               <div className="button-group">
+                {paidPlans.length > 0 && (
+                  <label className="checkbox plan-paid-toggle">
+                    <input
+                      type="checkbox"
+                      checked={showPaidPlans}
+                      onChange={(event) =>
+                        setShowPaidPlans(event.target.checked)
+                      }
+                    />
+                    Show paid ({paidPlans.length})
+                  </label>
+                )}
                 <button
                   onClick={() => {
                     setEditor({});
@@ -422,15 +440,23 @@ export default function Planning({
                 )}
               </div>
             </div>
-            {!data.plans.length ? (
+            {!visiblePlans.length ? (
               <div className="empty">
                 <CalendarDays size={30} />
-                <h3>What are you making room for?</h3>
-                <p>Add winter tax, a vacation, or your next purchase.</p>
+                <h3>
+                  {paidPlans.length > 0
+                    ? 'All plans are paid'
+                    : 'What are you making room for?'}
+                </h3>
+                <p>
+                  {paidPlans.length > 0
+                    ? 'Paid plans are hidden. Turn on Show paid to review them.'
+                    : 'Add winter tax, a vacation, or your next purchase.'}
+                </p>
               </div>
             ) : (
               <div className="plan-list">
-                {data.plans.map((item) => (
+                {visiblePlans.map((item) => (
                   <article className="plan-card" key={item.id}>
                     <div className="plan-card-heading">
                       <div>
@@ -783,17 +809,22 @@ export function PlanningOverview({
       </p>
     );
   if (!data) return null;
-  const annual = data.plans.filter((p) => p.monthly_allocation !== undefined);
+  const activePlans = data.plans.filter((plan) => plan.status !== 'paid');
+  const annual = activePlans.filter(
+    (plan) => plan.monthly_allocation !== undefined,
+  );
   const point = data.projection?.months.find((p) => p.month === month);
   return (
     <section className="panel planning-overview">
       <div className="section-head">
-        <h2>Annual expense funding &amp; Planning</h2>
+        <div>
+          <h2>Annual expense funding &amp; Planning</h2>
+        </div>
       </div>
       <div className="planning-overview-content">
         <div className="section-head">
           <p>
-            {data.plans.length} plans · {money(data.total_planned, currency)}{' '}
+            {activePlans.length} plans · {money(data.total_planned, currency)}{' '}
             planned ·{' '}
             {data.set_aside === null
               ? 'Set savings to track funding'

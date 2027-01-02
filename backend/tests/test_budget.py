@@ -32,7 +32,7 @@ def test_month_shift_year_boundary():
     assert shift_month("2025-12", 1) == "2026-01"
 
 
-def test_actuals_refunds_payments_categories_and_missing(
+def test_actuals_refunds_payments_categories_and_bill_status(
     client, category_id, account_id
 ):
     for kind, amount in [
@@ -65,19 +65,16 @@ def test_actuals_refunds_payments_categories_and_missing(
     assert (
         december["actual"] == 750
         and december["categories"][category_id]["actual"] == 750
-        and december["status"] == "partial"
+        and december["status"] == "complete"
     )
-    assert points[-1]["actual"] is None and points[-1]["status"] == "missing"
-    client.put("/api/months/2026-01", json={"complete": True})
-    assert client.get("/api/trends?end=2026-01").json()[-1]["actual"] == 0
+    assert points[-1]["actual"] == 0 and points[-1]["status"] == "complete"
     assert client.get("/api/trends?end=2026-01").json()[-1]["status"] == "complete"
     current = date.today().strftime("%Y-%m")
-    client.put("/api/months/" + current, json={"complete": True})
     assert (
         client.get("/api/forecast", params={"month": current}).json()["actual"][
             "status"
         ]
-        == "partial"
+        == "complete"
     )
 
 

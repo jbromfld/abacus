@@ -8,7 +8,7 @@ import pytest
 from abacus import research
 from abacus.advisor_history import spending_history
 from abacus.db import read_only_session
-from abacus.models import Category, MonthStatus, Settings, Transaction
+from abacus.models import Category, Settings, Transaction
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
@@ -69,7 +69,7 @@ def test_exact_local_category_and_payee_differences_refunds_and_payment_exclusio
     assert row["monthly_net_minor"][-3:] == [10000, 15000, 20000]
     assert [change["change_minor"] for change in row["comparisons"]] == [5000, 10000]
     assert row["comparisons"][0]["from_month"] == "2026-09"
-    assert row["comparisons"][0]["partial_month_count"] == 2
+    assert row["comparisons"][0]["partial_month_count"] == 0
     assert len(result["payees"]) == 1
     assert result["payees"][0]["payee"] == "panera bread k"
     assert result["payees"][0]["monthly_net_minor"][-3:] == [10000, 15000, 20000]
@@ -114,22 +114,16 @@ def test_approved_display_aliases_respect_kind_and_net_refunds(
     assert result["payees"][0]["monthly_net_minor"][-1] == 20100
 
 
-def test_missing_month_prevents_claiming_an_increase_and_complete_zero_is_known(
+def test_bill_complete_zero_months_are_known_in_history(
     db, account_id, category_id
 ):
     add(db, account_id, category_id, "2026-08-03", 10000)
     add(db, account_id, category_id, "2026-10-03", 20000)
     db.commit()
     row = history(db)["payees"][0]
-    assert row["monthly_net_minor"][-3:] == [10000, None, 20000]
-    assert all(value["change_minor"] is None for value in row["comparisons"])
-    assert row["comparisons"][1]["missing_month_count"] == 1
-    db.add(MonthStatus(month="2026-09", complete=True))
-    db.commit()
-    row = history(db)["payees"][0]
     assert row["monthly_net_minor"][-3:] == [10000, 0, 20000]
     assert row["comparisons"][1]["change_minor"] == 10000
-    assert row["comparisons"][1]["partial_month_count"] == 2
+    assert row["comparisons"][1]["partial_month_count"] == 0
 
 
 def test_merchant_selection_is_bounded_and_prioritizes_increases(
@@ -272,7 +266,7 @@ def test_private_history_reaches_only_local_model_and_never_brave(
     assert "do_not_send_statement_provenance" not in local and account_id not in local
     prompt = json.loads(captured_model[0]["content"].split("BUDGET SNAPSHOT:\n", 1)[1])
     compact = prompt["spending_history"]
-    assert compact["comparison_windows"][0]["partial_month_count"] == 2
+    assert compact["comparison_windows"][0]["partial_month_count"] == 0
     assert compact["payees"][0]["comparisons"][0] == {
         "months": 2,
         "change_display": "USD 111.11",
@@ -343,13 +337,6 @@ def test_actual_comparison_ignores_forecast_edits_and_excludes_repayments(
         ("2026-11-01", 50000, "purchase"),
     ]:
         add(db, account_id, category_id, day, amount, kind=kind)
-    db.add_all(
-        [
-            MonthStatus(month="2026-09", complete=True),
-            MonthStatus(month="2026-10", complete=True),
-        ]
-    )
-    db.commit()
     result = spending_comparison(db, history(db))
     expected = {
         "name": db.get(Account, account_id).name,
@@ -417,7 +404,7 @@ def test_actual_comparison_ignores_forecast_edits_and_excludes_repayments(
     )
 
 
-def test_actual_comparison_missing_zero_and_year_boundary(db, account_id, category_id):
+def test_actual_comparison_zero_and_year_boundary(db, account_id, category_id):
     from abacus.advisor_history import spending_comparison
 
     add(db, account_id, category_id, "2025-12-31", 27000)
@@ -426,15 +413,10 @@ def test_actual_comparison_missing_zero_and_year_boundary(db, account_id, catego
     value = spending_history(db, "2026-01", date(2026, 3, 8), categories)
     comparison = spending_comparison(db, value)
     assert comparison["previous_month"] == "2025-12"
-    assert comparison["totals"]["current_minor"] is None
-    assert comparison["totals"]["change_minor"] is None
-    db.add(MonthStatus(month="2026-01", complete=True))
-    db.commit()
-    value = spending_history(db, "2026-01", date(2026, 3, 8), categories)
-    comparison = spending_comparison(db, value)
+    assert comparison["totals"]["current_minor"] == 0
     assert comparison["totals"]["change_minor"] == -27000
-    assert value["payees"][0]["average_minor"] == 13500
-    assert value["payees"][0]["sample_count"] == 2
+    assert value["payees"][0]["average_minor"] == 2250
+    assert value["payees"][0]["sample_count"] == 12
 
 
 def test_overview_comparison_is_model_independent_and_uses_latest_finished_months(

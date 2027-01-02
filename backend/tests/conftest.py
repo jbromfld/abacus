@@ -18,7 +18,6 @@ from abacus.models import (
     Category,
     ImportPage,
     MemoryDream,
-    MonthStatus,
     PayeeGroup,
     PayeeReview,
     PayeeRule,
@@ -81,7 +80,6 @@ def clean_database(monkeypatch, tmp_path, advisor_credentials):
             AmountChange,
             Recurring,
             Account,
-            MonthStatus,
         ]:
             db.execute(delete(model))
         setting = db.get(Settings, 1)

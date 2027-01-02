@@ -245,12 +245,6 @@ class Transaction(Base):
     )
 
 
-class MonthStatus(Base):
-    __tablename__ = "month_status"
-    month: Mapped[str] = mapped_column(String(7), primary_key=True)
-    complete: Mapped[bool] = mapped_column(Boolean, default=False)
-
-
 class RecurringDebit(Base):
     """Keep occurrence identity even if its actual transaction is deleted."""
 

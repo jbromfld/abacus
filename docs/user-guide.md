@@ -312,11 +312,11 @@ ending last month. Filter one or more categories, toggle forecast overlays, and
 expand the matching data table. Choosing a chart/table month opens its Expense
 breakdown. Historical category filters do not change Transactions' description search.
 
-The numeric mean uses eligible past months in that window. Current/future and
-missing months are excluded. Past months with recorded activity count even if
-incomplete, with a warning; explicitly complete zero-spending months count as zero.
-A category with no expenses in an included month contributes zero. Refunds reduce
-the signed mean, and incomplete card data can understate it.
+The numeric mean uses eligible past months in that window. Current/future months
+are excluded. Past months with recorded activity count, as do months where every
+tracked bill due that month is paid; a complete zero-spending month contributes
+zero. Past months with no recorded activity and an unpaid tracked bill are
+excluded. Refunds reduce the signed mean.
 
 **Category means & planning guides** lists each category's mean and an editable
 monthly reference. Enter a guide manually, choose **Use mean**, or clear it. A
@@ -335,12 +335,13 @@ hides the previous period's records until its request completes. Automatic ACH
 recording continues on the backend every minute; due-date and freshness cards keep
 their own local updates without resetting the transaction list.
 
-In Transactions, mark the actual month complete only after all records are entered.
-An unmarked month with no records is **missing**. Recorded months are **partial**
-until marked complete; current/future months always display partial. A complete
-month with no records is a known zero. Completeness is budget-wide and manual;
-imports/undo/deletions do not prove all statements are present. Revisit the marker
-after correcting records.
+Month status is based only on tracked bill occurrences. A month is **complete**
+when every tracked monthly bill due that month and every tracked annual bill due
+that month is paid; otherwise it is **partial**. Manual confirmations and
+recorded ACH debits both count as paid. Undated allowances and bills without
+payment tracking are excluded. A month with no tracked occurrences is complete.
+This status does not measure statement or transaction import coverage. Actual
+spending totals still come from recorded transactions.
 
 ## Statement imports
 

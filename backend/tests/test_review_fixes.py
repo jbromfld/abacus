@@ -8,7 +8,6 @@ from abacus.budget import actual
 from abacus.db import Session, engine
 from abacus.models import (
     ImportPage,
-    MonthStatus,
     StatementImport,
     Transaction,
 )
@@ -327,9 +326,7 @@ def test_application_clock_controls_ach_and_completeness(
     assert clock.local_today() == local_date
     local_month = local_date.strftime("%Y-%m")
     host_month = utc_now.strftime("%Y-%m")
-    db.add(MonthStatus(month=local_month, complete=True))
-    db.commit()
-    assert actual(db, local_month)["status"] == "partial"
+    assert actual(db, local_month)["status"] == "complete"
     response = client.post(
         "/api/recurring",
         json={

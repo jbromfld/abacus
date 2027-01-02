@@ -186,7 +186,6 @@ Migration 0016 clears their obsolete saved plan records.
 | GET | `/api/forecast` | Required `month`; optional `preview=PURCHASE_ID` for that same month |
 | GET | `/api/trends` | Required `end`; optional repeated `category_ids`; rolling 12-month values |
 | GET | `/api/expenses/breakdown` | Required `start`, `end`; `basis=actual` (default) or `forecast` |
-| PUT | `/api/months/{month}` | Manual completeness marker `{complete:true/false}` |
 | GET | `/api/transactions` | Optional `month`, description substring `q`, and single `category_id` |
 | POST | `/api/transactions` | Create actual transaction with the fields below; learns reviewed category memory |
 | PUT | `/api/transactions/{id}` | Edit actual details using the transaction input schema; learns category memory |
@@ -198,9 +197,16 @@ and `category_id` (required except for payments/transfers). Kinds are `purchase`
 
 Forecast responses separate `income`, `expenses`, `remaining`, `deficit`, `lines`,
 `actual`, and `actual_deficit`. Actuals group by transaction date, not statement
-period. Missing trend values are `null`, not zero; complete zero months are zero.
-Breakdowns include charges/refunds/net, category aggregates, entries, and month
-completeness. Forecast breakdowns require full calendar-month boundaries.
+period. Actual trend values are recorded spending totals, with zero when no
+spending is recorded. Month status is `complete` when all tracked bill
+occurrences due that month are paid and `partial` otherwise. Breakdowns include
+charges/refunds/net, category aggregates, entries, and month status. Forecast
+breakdowns require full calendar-month boundaries.
+
+Only occurrences with configured payment tracking and a due date affect status.
+Manual confirmations and recorded ACH debits both count as paid; a month with
+no tracked occurrences is complete. The former manual `PUT /api/months/{month}`
+marker is no longer available.
 
 ## Savings projections
 
@@ -423,14 +429,14 @@ from payment-tracking lists.
 - `payees:[{payee,category,monthly_net_minor,comparisons}]` with normalized labels,
   `payee_limit` (20), `additional_payees_omitted`, and `payee_selection`.
 - Each comparison identifies `months` (2 or 3), `from_month`, `to_month`,
-  `first_month_minor`, `last_month_minor`, `change_minor`, `partial_month_count`,
-  and `missing_month_count`. Arrays align with the shared `months` list.
+  `first_month_minor`, `last_month_minor`, `change_minor`, and
+  `partial_month_count`. Arrays align with the shared `months` list.
 
-`change_minor` is the last month minus the first, and is null when any month in
-that window is missing. Refunds are negative spending; purchases and fees count;
-payments/transfers are excluded. Partial months remain qualified evidence rather
-than complete actuals. All summary values are deterministic; payee selection is
-bounded and is not a claim that the full ledger was sent. `reply` may be Markdown.
+`change_minor` is the last month minus the first. Refunds are negative spending;
+purchases and fees count; payments/transfers are excluded. `partial_month_count`
+counts months with unpaid tracked bill occurrences; it does not describe
+transaction import coverage. All summary values are deterministic; payee selection
+is bounded and is not a claim that the full ledger was sent. `reply` may be Markdown.
 No new endpoint gives the model arbitrary transaction lookup or SQL access.
 
 
@@ -441,17 +447,18 @@ ending at the selected month or the latest finished month, whichever is earlier.
 It contains `previous_month`, `month`, completeness statuses, `totals`, `accounts`
 (named accounts only, no IDs), and `categories`. Rows contain `previous_minor`,
 `current_minor`, and `change_minor`: purchases and fees less refunds, by transaction
-date. Card payments and transfers are excluded. Missing months produce null values;
-explicitly complete zero months produce zero. Partial data is labeled.
+date. Card payments and transfers are excluded. Months without recorded spending
+produce zero values. Status is complete when all tracked bills due that month are
+paid and partial otherwise; status does not describe transaction import coverage.
 
 Its `budget_impact` rows subtract actual recorded spending from planned income for
-each comparison month. Unrecorded income or missing actuals yields unknown room.
+each comparison month. Unrecorded income yields unknown room.
 These are not verified income receipts, achieved savings, or a bank balance.
 `forecast_comparison` remains separate planning evidence for forecast shortfalls;
 a changed allowance never establishes changed actual spending. Future
 `savings_projection` continues to use budget assumptions, not a substitution of
 historical charges. History rows also include Python-calculated `average_minor`
-and `sample_count`, excluding missing months. The local-model payload receives
+and `sample_count`. The local-model payload receives
 formatted currency values for all monetary paths, including forecast changes,
 annual payments, and savings. Model-only forecast/projection tables share column
 labels to reduce prompt size; the API retains integer

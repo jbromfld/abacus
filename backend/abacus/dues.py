@@ -95,6 +95,46 @@ def next_unpaid_occurrence(db, item):
     return None
 
 
+def bill_completion_by_month(db, first, last):
+    """A month is complete when every tracked bill occurrence due then is paid."""
+    changes = defaultdict(list)
+    for change in db.scalars(select(AmountChange)):
+        changes[change.recurring_id].append(change)
+    paid = {
+        (payment.recurring_id, payment.period)
+        for payment in db.scalars(select(BillPayment))
+        if payment.paid_on is not None
+    }
+    paid.update(
+        (row.recurring_id, row.month)
+        for row in db.scalars(select(RecurringDebit))
+        if row.transaction_id is not None
+    )
+    items = db.scalars(select(Recurring).where(Recurring.kind == "payable")).all()
+    result = {}
+    month = first
+    while month <= last:
+        complete = True
+        for item in items:
+            if item.frequency == "monthly":
+                row = occurrence(item, changes[item.id], month)
+                period = month
+            elif item.frequency == "annual":
+                period = month[:4]
+                row = occurrence(item, changes[item.id], period)
+                if row and row["due_date"][:7] != month:
+                    row = None
+            else:
+                row = None
+                period = ""
+            if row and (item.id, period) not in paid:
+                complete = False
+                break
+        result[month] = complete
+        month = shift_month(month, 1)
+    return result
+
+
 def upcoming_dues(db):
     today = local_today()
     through = today + timedelta(days=30)

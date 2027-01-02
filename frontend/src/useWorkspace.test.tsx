@@ -14,8 +14,7 @@ const forecast = (month: string) =>
     lines: [],
     actual: {
       expenses: 0,
-      status: 'missing',
-      marked_complete: false,
+      status: 'complete',
       transaction_count: 0,
     },
     actual_deficit: false,

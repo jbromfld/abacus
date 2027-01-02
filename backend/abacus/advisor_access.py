@@ -10,13 +10,13 @@ ADVISOR_TABLES = (
     "recurring",
     "amount_changes",
     "bill_payments",
+    "recurring_debits",
     "annual_income",
     "plans",
     "plan_categories",
     "payee_groups",
     "payee_rules",
     "transactions",
-    "month_status",
 )
 ADVISOR_COLUMNS = {"accounts": ("id", "name")}
 ROLE_ATTRIBUTES = (

@@ -78,15 +78,17 @@ export default function AdvisorComparison({
         <div className="advisor-context">
           <p>
             {periodDescription} Purchases and fees minus refunds, grouped by
-            transaction date. Card payments and transfers are excluded.
+            transaction date. Card payments and transfers are excluded. Month
+            status reflects tracked bill payments, not transaction import
+            coverage.
           </p>
           {(comparison.previous_status !== 'complete' ||
             comparison.current_status !== 'complete') && (
             <p className="notice" role="status">
               {monthLabel(comparison.previous_month)}:{' '}
               {comparison.previous_status}. {monthLabel(comparison.month)}:{' '}
-              {comparison.current_status}. Incomplete imports can understate
-              spending; missing months are unknown.
+              {comparison.current_status}. Partial means one or more tracked
+              bill occurrences due that month remain unpaid.
             </p>
           )}
           {rows(
@@ -164,8 +166,9 @@ export default function AdvisorComparison({
             {rows(comparison.categories, 'By category')}
           </details>
           <p>
-            These are recorded charges and debits, not forecast allowances,
-            statement balances, or proof of why spending changed.
+              These are recorded charges and debits, not forecast allowances,
+              statement balances, or proof of why spending changed. Partial
+              status means a tracked bill occurrence is unpaid.
           </p>
         </div>
       </section>
@@ -209,9 +212,10 @@ export default function AdvisorComparison({
             </div>
             <p>
               Uses actual charges and debits instead of forecast expense
-              allowances. Income is your plan, not verified deposits. Incomplete
-              spending can overstate room; this is not a bank balance or an
-              achieved savings increase.
+              allowances. Income is your plan, not verified deposits. Month
+              status reflects tracked bill payments, not transaction import
+              coverage. This is not a bank balance or an achieved savings
+              increase.
             </p>
           </div>
         </section>

@@ -69,8 +69,7 @@ class AccountOut(Response):
 
 class ActualOut(Response):
     expenses: int
-    status: str
-    marked_complete: bool
+    status: Literal["complete", "partial"]
     transaction_count: int
 
 

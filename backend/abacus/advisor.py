@@ -157,9 +157,7 @@ def budget_context(db, request):
             {
                 "month": month,
                 "status": values["status"],
-                "total_spending_minor": None
-                if values["status"] == "missing"
-                else values["expenses"],
+                "total_spending_minor": values["expenses"],
                 "categories": [
                     {"name": c.name, "spending_minor": totals[c.id]}
                     for c in categories

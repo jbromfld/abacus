@@ -27,7 +27,7 @@ def transaction(client, account_id, category_id, day, amount, kind="purchase"):
     assert response.status_code == 201, response.text
 
 
-def test_recorded_month_means_include_zeros_and_flag_partial_data(
+def test_recorded_month_means_include_bill_complete_zero_months(
     client, category_id, account_id, db, clock
 ):
     other = db.scalar(select(Category.id).where(Category.id != category_id))
@@ -37,35 +37,39 @@ def test_recorded_month_means_include_zeros_and_flag_partial_data(
     transaction(client, account_id, category_id, "2026-02-03", 5000, "refund")
     transaction(client, account_id, category_id, "2026-02-04", 99999, "payment")
     transaction(client, account_id, category_id, "2026-02-05", 99999, "transfer")
-    client.put("/api/months/2026-03", json={"complete": True})
-    client.put("/api/months/2026-04", json={"complete": False})
     transaction(client, account_id, category_id, "2026-11-02", 900000)
     transaction(client, account_id, category_id, "2026-12-02", 900000)
-    client.put("/api/months/2026-11", json={"complete": True})
     response = client.get("/api/spending/averages?end=2026-12")
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["included_months"] == ["2026-01", "2026-02", "2026-03"]
-    assert result["sample_count"] == 3 and result["partial_month_count"] == 2
-    assert result["average"] == 13333
+    assert result["included_months"] == [
+        "2026-01",
+        "2026-02",
+        "2026-03",
+        "2026-04",
+        "2026-05",
+        "2026-06",
+        "2026-07",
+        "2026-08",
+        "2026-09",
+        "2026-10",
+    ]
+    assert result["sample_count"] == 10 and result["partial_month_count"] == 0
+    assert result["average"] == 4000
     entry = next(c for c in result["categories"] if c["id"] == category_id)
-    assert entry["average"] == 11667 and entry["suggested_guide"] == 11667
+    assert entry["average"] == 3500 and entry["suggested_guide"] == 3500
     selected = client.get(
         "/api/spending/averages?end=2026-12&category_ids=" + other
     ).json()
-    assert selected["average"] == 1667
+    assert selected["average"] == 500
     assert selected["window_start"] == "2026-01" and selected["window_end"] == "2026-12"
 
 
-def test_missing_data_is_not_zero_and_explicit_complete_zero_counts(
+def test_no_bill_occurrences_means_zero_spending_months_count(
     client, category_id, clock
 ):
     result = client.get("/api/spending/averages?end=2026-10").json()
-    assert result["average"] is None and result["sample_count"] == 0
-    assert all(c["suggested_guide"] is None for c in result["categories"])
-    client.put("/api/months/2026-10", json={"complete": True})
-    result = client.get("/api/spending/averages?end=2026-10").json()
-    assert result["average"] == 0 and result["sample_count"] == 1
+    assert result["average"] == 0 and result["sample_count"] == 12
     assert result["partial_month_count"] == 0
 
 

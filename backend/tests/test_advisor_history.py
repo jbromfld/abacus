@@ -114,9 +114,7 @@ def test_approved_display_aliases_respect_kind_and_net_refunds(
     assert result["payees"][0]["monthly_net_minor"][-1] == 20100
 
 
-def test_bill_complete_zero_months_are_known_in_history(
-    db, account_id, category_id
-):
+def test_bill_complete_zero_months_are_known_in_history(db, account_id, category_id):
     add(db, account_id, category_id, "2026-08-03", 10000)
     add(db, account_id, category_id, "2026-10-03", 20000)
     db.commit()

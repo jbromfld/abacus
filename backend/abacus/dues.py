@@ -119,8 +119,9 @@ def bill_completion_by_month(db, first, last):
     )
     items = db.scalars(select(Recurring).where(Recurring.kind == "payable")).all()
     credit_card_ids = set(
-        db.scalars(select(Account.id).where(Account.account_type == "credit_card"))
-        .all()
+        db.scalars(
+            select(Account.id).where(Account.account_type == "credit_card")
+        ).all()
     )
     result = {}
     month = first

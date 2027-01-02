@@ -14,6 +14,11 @@ export type SpendingComparison = {
     actual_spending_minor: number | null;
     room_after_recorded_spending_minor: number | null;
   }[];
+  credit_card_coverage?: {
+    account_id: string;
+    name: string;
+    imported: boolean;
+  }[];
 };
 type SpendingChange = {
   name: string;
@@ -91,6 +96,13 @@ export default function AdvisorComparison({
               bill occurrences due that month remain unpaid.
             </p>
           )}
+          {comparison.credit_card_coverage?.some((card) => !card.imported) && (
+            <p className="notice" role="status">
+              Current month totals and changes are unavailable for cards without
+              an imported statement. Import each card’s statement to compare its
+              actual spending with the estimate.
+            </p>
+          )}
           {rows(
             [comparison.totals, ...comparison.accounts],
             'By bank or card account',
@@ -135,10 +147,14 @@ export default function AdvisorComparison({
                         >
                           <th>{card.name}</th>
                           <td>{fmt(card.projected)}</td>
-                          <td>{fmt(card.actual)}</td>
+                          <td>
+                            {card.actual === null
+                              ? 'Not imported'
+                              : fmt(card.actual)}
+                          </td>
                           <td>
                             {over === null
-                              ? 'Unknown'
+                              ? 'Not imported'
                               : over > 0
                                 ? `${fmt(over)} over`
                                 : over < 0

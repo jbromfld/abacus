@@ -97,18 +97,24 @@ export default function OverviewComparison({
                       forecast.lines.some((line) => line.id === item.id),
                   )
                   .map((item) => {
+                    const account = accounts.find(
+                      (candidate) => candidate.id === item.account_id,
+                    );
                     const name =
-                      accounts.find((account) => account.id === item.account_id)
-                        ?.name ?? item.name;
+                      account?.name ?? item.name;
+                    const imported = comparison.credit_card_coverage?.some(
+                      (row) => row.account_id === item.account_id && row.imported,
+                    );
                     return {
                       name,
                       projected: forecast.lines.find(
                         (line) => line.id === item.id,
                       )!.amount,
-                      actual:
-                        comparison.accounts.find(
-                          (account) => account.name === name,
-                        )?.current_minor ?? null,
+                      actual: imported
+                        ? (comparison.accounts.find(
+                            (row) => row.name === name,
+                          )?.current_minor ?? 0)
+                        : null,
                     };
                   })
               : []

@@ -8,7 +8,7 @@ from sqlalchemy import case, func, select
 from .budget import ActualWindow, shift_month
 from .category_planning import average
 from .classification import approved_payee_names, exact_payee, normalize_payee
-from .models import Account, Category, Transaction
+from .models import Account, Category, StatementImport, Transaction
 
 MAX_PAYEES = 20
 
@@ -228,4 +228,44 @@ def latest_spending_comparison(db, today):
             for category in categories
         ],
     }
-    return spending_comparison(db, history)
+    comparison = spending_comparison(db, history)
+    if comparison is None:
+        return None
+    imported_accounts = set(
+        db.scalars(
+            select(StatementImport.account_id)
+            .where(
+                StatementImport.period == end,
+                StatementImport.status == "committed",
+            )
+            .distinct()
+        ).all()
+    )
+    comparison["credit_card_coverage"] = [
+        {
+            "account_id": account.id,
+            "name": account.name,
+            "imported": account.id in imported_accounts,
+        }
+        for account in db.scalars(
+            select(Account)
+            .where(Account.account_type == "credit_card")
+            .order_by(Account.name)
+        )
+    ]
+    uncovered_cards = {
+        card["name"]
+        for card in comparison["credit_card_coverage"]
+        if not card["imported"]
+    }
+    for row in comparison["accounts"]:
+        if row["name"] in uncovered_cards:
+            row["current_minor"] = None
+            row["change_minor"] = None
+    if uncovered_cards:
+        comparison["totals"]["current_minor"] = None
+        comparison["totals"]["change_minor"] = None
+        for row in comparison["categories"]:
+            row["current_minor"] = None
+            row["change_minor"] = None
+    return comparison

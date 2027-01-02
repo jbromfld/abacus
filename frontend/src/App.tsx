@@ -1636,7 +1636,8 @@ export default function App() {
                             </button>
                           </div>
                         )}
-                        {transactionRangeError ? null : transactionLoading ? (
+                        {transactionRangeError ? null :
+                        transactionLoading && transactions.length === 0 ? (
                           <p className="muted pad" role="status">
                             Loading transactions…
                           </p>

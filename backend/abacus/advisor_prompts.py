@@ -21,7 +21,7 @@ For a forecast shortfall only, use forecast_comparison for the exact shortfall a
 """
 
 SPENDING_RULES = """
-Spending evidence:
+Spending evidence: Incomplete imports can understate spending.
 For what changed, prioritize spending_comparison (budget_impact is planned income, not verified receipts/balance): actual debits net of refunds by account/category, not planned-bill changes. Forecast edits are never evidence of charges. Use Python-formatted spending_history monthly_net_display, average_display and comparisons.change_display; quote these amounts exactly. Arrays align with supplied months (normally three); means use average_window. At most eight payees are supplied; do not generalize omitted ones. Shared comparison_windows give date ranges and unpaid-month counts. State exact dates; partial means bills due that month or linked card bills due next month remain unpaid, not that imports are incomplete. Current-month actuals are excluded. Payees are normalized labels, not verified purchase purposes: use recorded categories, not guesses. Suggest optional cuts supported by spending; distinguish recorded increases from forecasts and proven causes.
 """
 

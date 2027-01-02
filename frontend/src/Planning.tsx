@@ -328,9 +328,8 @@ export default function Planning({
   const fmt = (n: number | null) =>
     n === null ? 'Not set' : money(n, currency);
   const paidPlans = data?.plans.filter((item) => item.status === 'paid') ?? [];
-  const visiblePlans = data?.plans.filter(
-    (item) => showPaidPlans || item.status !== 'paid',
-  ) ?? [];
+  const visiblePlans =
+    data?.plans.filter((item) => showPaidPlans || item.status !== 'paid') ?? [];
   const remove = async (item: PlanItem) => {
     if (
       !window.confirm(

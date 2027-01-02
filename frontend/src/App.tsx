@@ -133,7 +133,9 @@ export default function App() {
   const [spendingMode, setSpendingMode] = useState<
     'breakdown' | 'entries' | 'transactions' | 'historical'
   >('breakdown');
-  const [overviewMode, setOverviewMode] = useState<'upcoming' | 'changes' | 'planning'>('upcoming');
+  const [overviewMode, setOverviewMode] = useState<
+    'upcoming' | 'changes' | 'planning'
+  >('upcoming');
   const [historyEnd, setHistoryEnd] = useState(() =>
     actualMonthFor(monthNow()),
   );
@@ -220,8 +222,7 @@ export default function App() {
       !transactionRangeError,
     transactionRevision,
   );
-  const transactionLoading =
-    !transactionRangeError && transactionPage.loading;
+  const transactionLoading = !transactionRangeError && transactionPage.loading;
   const transactions = transactionPage.items;
   const importPage = usePagedRecords<ImportSummary>(
     '/imports',
@@ -1122,16 +1123,17 @@ export default function App() {
                       role="group"
                       aria-label="Overview section"
                     >
-                      {([
-                        ['upcoming', 'Upcoming bills'],
-                        ['changes', 'What changed this month?'],
-                        ['planning', 'Annual expense funding & planning'],
-                      ] as const).map(([value, label]) => (
+                      {(
+                        [
+                          ['upcoming', 'Upcoming bills'],
+                          ['changes', 'What changed this month?'],
+                          ['planning', 'Annual expense funding & planning'],
+                        ] as const
+                      ).map(([value, label]) => (
                         <button
                           key={value}
                           className={
-                            'chip ' +
-                            (overviewMode === value ? 'selected' : '')
+                            'chip ' + (overviewMode === value ? 'selected' : '')
                           }
                           aria-pressed={overviewMode === value}
                           onClick={() => setOverviewMode(value)}
@@ -1591,8 +1593,7 @@ export default function App() {
                         >
                           <button
                             disabled={
-                              !transactionPage.hasPrevious ||
-                              transactionLoading
+                              !transactionPage.hasPrevious || transactionLoading
                             }
                             onClick={transactionPage.first}
                           >
@@ -1600,8 +1601,7 @@ export default function App() {
                           </button>
                           <button
                             disabled={
-                              !transactionPage.next_cursor ||
-                              transactionLoading
+                              !transactionPage.next_cursor || transactionLoading
                             }
                             onClick={transactionPage.next}
                           >

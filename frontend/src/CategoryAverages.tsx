@@ -192,8 +192,8 @@ export default function CategoryAverages({
               {data.partial_month_count > 0 && (
                 <small className="red">
                   Includes {data.partial_month_count} month
-                  {data.partial_month_count === 1 ? '' : 's'} with unpaid tracked
-                  bills.
+                  {data.partial_month_count === 1 ? '' : 's'} with unpaid
+                  tracked bills.
                 </small>
               )}
             </p>
@@ -249,8 +249,8 @@ export default function CategoryAverages({
               Current and future months, plus past months with no recorded
               spending and unpaid tracked bills, are excluded. Months with all
               tracked bills paid count even with zero spending. Refunds reduce
-              the mean; card payments and transfers do not count. Negative
-              means suggest a zero guide.
+              the mean; card payments and transfers do not count. Negative means
+              suggest a zero guide.
             </p>
           </details>
         </>

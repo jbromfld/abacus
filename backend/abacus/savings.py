@@ -58,7 +58,9 @@ def infer_monthly_bill(message, month, currency):
         amount = amount_pattern.search(prefix)
         if amount is None:
             continue
-        token_start = prefix_start + amount.start()
+        token_start = prefix_start + (
+            amount.start("currency") if amount["currency"] else amount.start("amount")
+        )
         if token_start and re.match(r"[\w.,$€£-]", message[token_start - 1]):
             continue
         matches.append(amount)

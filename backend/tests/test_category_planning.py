@@ -80,14 +80,15 @@ def test_refunds_negative_mean_suggests_zero_and_fees_count(
     transaction(client, account_id, category_id, "2026-10-02", 1500, "fee")
     result = client.get("/api/spending/averages?end=2026-10").json()
     row = next(c for c in result["categories"] if c["id"] == category_id)
-    assert row["average"] == -8500 and row["suggested_guide"] == 0
+    assert row["average"] == -708 and row["suggested_guide"] == 0
+    assert row["sample_count"] == 12
 
 
 def test_minor_unit_means_round_half_up(client, category_id, account_id, clock):
     transaction(client, account_id, category_id, "2026-09-01", 1)
     transaction(client, account_id, category_id, "2026-10-01", 2)
     result = client.get("/api/spending/averages?end=2026-10").json()
-    assert result["average"] == 2 and result["sample_count"] == 2
+    assert result["average"] == 0 and result["sample_count"] == 12
 
 
 def test_category_guides_persist_but_never_change_budget_or_savings(

@@ -1,0 +1,961 @@
+......................FFF......................................FFF.....F [ 14%]
+.F..F.....F............................................................. [ 28%]
+..........FF.......F.................................................... [ 42%]
+.........................................F.............................. [ 56%]
+........................................................................ [ 70%]
+............................................................F.....F..FF. [ 84%]
+....................F..............F.....................F.........F. [ 97%]
+.........F.                                                              [100%]
+=================================== FAILURES ===================================
+______ test_savings_question_keeps_existing_cuts_in_the_current_baseline _______
+
+client = <starlette.testclient.TestClient object at 0x7f18d907e8b0>
+db = <sqlalchemy.orm.session.Session object at 0x7f18d3b30410>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d31212b0>
+
+    def test_savings_question_keeps_existing_cuts_in_the_current_baseline(
+        client, db, monkeypatch
+    ):
+        from abacus.models import Category
+    
+        for name, previous, current in (
+            ("Entertainment", 30000, 20000),
+            ("Dining", 40000, 25000),
+        ):
+            category = db.scalar(select(Category).where(Category.name == name))
+            if category is None:
+                category = Category(name=name)
+                db.add(category)
+                db.commit()
+            bill = client.post(
+                "/api/recurring",
+                json=dict(
+                    name=name,
+                    kind="payable",
+                    frequency="monthly",
+                    start_month="2026-01",
+                    amount=previous,
+                    category_id=category.id,
+                ),
+            ).json()
+            client.put(
+                "/api/recurring/" + bill["id"] + "/amount",
+                json=dict(month="2026-11", amount=current),
+            )
+        enable(db)
+        captured = []
+        monkeypatch.setattr(
+            "abacus.advisor.chat_with_model",
+            lambda model, messages: (
+                captured.append(messages) or "Review optional spending."
+            ),
+        )
+        before = client.get("/api/forecast?month=2026-11").json()
+        response = client.post(
+            "/api/advisor/chat",
+            json=dict(month="2026-11", message="Suggest ways to increase savings."),
+        )
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_advisor.py:153: AssertionError
+_____________ test_chat_snapshot_is_fresh_aggregated_and_read_only _____________
+
+client = <starlette.testclient.TestClient object at 0x7f18d907ecf0>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+account_id = '8237b801-f4ef-4414-a056-b6f7c9aa5b1b'
+db = <sqlalchemy.orm.session.Session object at 0x7f18d900df40>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d8ff4d00>
+
+    def test_chat_snapshot_is_fresh_aggregated_and_read_only(
+        client, category_id, account_id, db, monkeypatch
+    ):
+        draft = budget(client, category_id)
+        client.post(
+            "/api/transactions",
+            json=dict(
+                description="PRIVATE RAW CARD DESCRIPTION",
+                date="2025-12-02",
+                amount=12300,
+                kind="purchase",
+                category_id=category_id,
+                account_id=account_id,
+            ),
+        )
+        enable(db)
+        captured = []
+    
+        def chat(model, messages):
+            assert model == "local-test"
+            captured.append(messages)
+            return "The purchase would leave a USD 200 forecast shortfall in December."
+    
+        monkeypatch.setattr("abacus.advisor.chat_with_model", chat)
+        response = client.post(
+            "/api/advisor/chat",
+            json=dict(
+                month="2025-12",
+                message="Should I buy it?",
+                scenario=draft,
+                history=[
+                    {"role": "user", "content": "Earlier question"},
+                    {"role": "assistant", "content": "Earlier answer"},
+                ],
+            ),
+        )
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_advisor.py:231: AssertionError
+______________ test_chat_errors_do_not_change_budget[error0-504] _______________
+
+client = <starlette.testclient.TestClient object at 0x7f18d30e69c0>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+db = <sqlalchemy.orm.session.Session object at 0x7f18d3b333e0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d8ff4910>
+error = ReadTimeout('timed out'), status = 504
+
+    @pytest.mark.parametrize(
+        "error,status",
+        [
+            (httpx.ReadTimeout("timed out"), 504),
+            (httpx.ConnectError("offline"), 503),
+            (ValueError("No local model"), 503),
+        ],
+    )
+    def test_chat_errors_do_not_change_budget(
+        client, category_id, db, monkeypatch, error, status
+    ):
+        draft = budget(client, category_id)
+        enable(db)
+    
+        def fail(*args):
+            raise error
+    
+        monkeypatch.setattr("abacus.advisor.chat_with_model", fail)
+        response = client.post(
+            "/api/advisor/chat",
+            json=dict(month="2025-12", message="Can I afford it?", scenario=draft),
+        )
+>       assert response.status_code == status
+E       assert 503 == 504
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_advisor.py:284: AssertionError
+________ test_private_history_reaches_only_local_model_and_never_brave _________
+
+client = <starlette.testclient.TestClient object at 0x7f18d30e6470>
+db = <sqlalchemy.orm.session.Session object at 0x7f18d900f6b0>
+account_id = '457224e6-2de6-4eb9-9676-3b1939552adc'
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d902c050>
+
+    def test_private_history_reaches_only_local_model_and_never_brave(
+        client, db, account_id, category_id, monkeypatch
+    ):
+        setting = db.get(Settings, 1)
+        setting.advisor_enabled = True
+        setting.model = "local-test"
+        add(
+            db,
+            account_id,
+            category_id,
+            "2026-09-02",
+            11111,
+            description="PRIVATE_PAYEE_CANARY",
+        )
+        add(
+            db,
+            account_id,
+            category_id,
+            "2026-10-02",
+            22222,
+            description="PRIVATE_PAYEE_CANARY",
+        )
+        db.commit()
+        monkeypatch.setattr("abacus.advisor.local_today", lambda: date(2026, 11, 8))
+        monkeypatch.setattr(
+            research, "local_config", lambda: {"BRAVE_SEARCH_API_KEY": "synthetic-key"}
+        )
+        captured_search = []
+        captured_model = []
+    
+        class Client:
+            def __init__(self, **_kwargs):
+                pass
+    
+            def __enter__(self):
+                return self
+    
+            def __exit__(self, *_args):
+                pass
+    
+            def get(self, url, **kwargs):
+                import httpx
+    
+                captured_search.append({"url": url, **kwargs})
+                return httpx.Response(
+                    200, json={"web": {"results": []}}, request=httpx.Request("GET", url)
+                )
+    
+        monkeypatch.setattr(research.httpx, "Client", Client)
+    
+        def model(_model, messages):
+            captured_model.extend(messages)
+            return "## Savings\n\nReview the recorded increases. Do not search PRIVATE_PAYEE_CANARY."
+    
+        monkeypatch.setattr("abacus.advisor.chat_with_model", model)
+        topic = "Miami July 2027 weekend"
+        plan = research.plan_research(topic, "2026-11-08")
+        response = client.post(
+            "/api/advisor/chat",
+            json={
+                "month": "2026-11",
+                "message": "My private balance is 7654321. What could I do to increase savings?",
+                "history": [{"role": "assistant", "content": "PRIVATE_HISTORY_CANARY"}],
+                "use_web": True,
+                "research_topic": topic,
+                "research_confirmation": research.confirmation_for(plan, topic),
+            },
+        )
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_advisor_history.py:246: AssertionError
+___________ test_search_adapter_receives_only_public_request_fields ____________
+
+client = <starlette.testclient.TestClient object at 0x7f18d30e6580>
+db = <sqlalchemy.orm.session.Session object at 0x7f18d900e990>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d857d1d0>
+
+    def test_search_adapter_receives_only_public_request_fields(client, db, monkeypatch):
+        setting = db.get(Settings, 1)
+        setting.advisor_enabled = True
+        setting.model = "local-test"
+        db.commit()
+    
+        def search(request, _date):
+            assert isinstance(request, research.PublicResearchRequest)
+            assert set(request.model_dump()) == {
+                "use_web",
+                "research_topic",
+                "research_confirmation",
+            }
+            assert not hasattr(request, "message") and not hasattr(request, "history")
+            return {"status": "disabled"}
+    
+        monkeypatch.setattr("abacus.advisor.gather_research", search)
+        monkeypatch.setattr(
+            "abacus.advisor.chat_with_model", lambda *_: "Read-only local answer"
+        )
+        response = client.post(
+            "/api/advisor/chat",
+            json={"month": "2026-11", "message": "Private savings question"},
+        )
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_advisor_history.py:305: AssertionError
+____ test_actual_comparison_ignores_forecast_edits_and_excludes_repayments _____
+
+client = <starlette.testclient.TestClient object at 0x7f18d30e5f20>
+db = <sqlalchemy.orm.session.Session object at 0x7f18d43c0f50>
+account_id = 'f93b3262-dbe4-42da-84ba-3c323ea18c3e'
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d902e510>
+
+    def test_actual_comparison_ignores_forecast_edits_and_excludes_repayments(
+        client, db, account_id, category_id, monkeypatch
+    ):
+        from abacus.advisor_history import spending_comparison
+        from abacus.models import Account
+    
+        response = client.post(
+            "/api/recurring",
+            json={
+                "name": "Test card",
+                "kind": "payable",
+                "frequency": "monthly",
+                "amount": 15000,
+                "start_month": "2026-01",
+                "category_id": category_id,
+            },
+        )
+        assert response.status_code == 201
+        for day, amount, kind in [
+            ("2026-09-01", 10000, "purchase"),
+            ("2026-09-30", 20000, "purchase"),
+            ("2026-10-01", 65000, "purchase"),
+            ("2026-10-02", 2000, "fee"),
+            ("2026-10-03", 7000, "refund"),
+            ("2026-10-04", 990000, "payment"),
+            ("2026-10-05", 980000, "transfer"),
+            ("2026-11-01", 50000, "purchase"),
+        ]:
+            add(db, account_id, category_id, day, amount, kind=kind)
+        result = spending_comparison(db, history(db))
+        expected = {
+            "name": db.get(Account, account_id).name,
+            "previous_minor": 30000,
+            "current_minor": 60000,
+            "change_minor": 30000,
+        }
+        assert result["previous_month"] == "2026-09" and result["month"] == "2026-10"
+        assert result["accounts"] == [expected]
+        assert result["totals"]["change_minor"] == 30000
+        assert account_id not in json.dumps(result)
+        assert all(row["average_minor"] is not None for row in history(db)["payees"])
+        income = client.post(
+            "/api/recurring",
+            json={
+                "name": "Salary",
+                "kind": "receivable",
+                "frequency": "monthly",
+                "amount": 600000,
+                "start_month": "2026-01",
+            },
+        )
+        assert income.status_code == 201
+        setting = db.get(Settings, 1)
+        setting.advisor_enabled, setting.model = True, "local-test"
+        db.commit()
+        monkeypatch.setattr("abacus.advisor.local_today", lambda: date(2026, 11, 8))
+        captured = []
+        from abacus.local_model import ModelReply
+    
+        monkeypatch.setattr(
+            "abacus.advisor.chat_with_model",
+            lambda model, messages: (
+                captured.extend(messages)
+                or ModelReply("An incomplete sentence", truncated=True)
+            ),
+        )
+        response = client.post(
+            "/api/advisor/chat", json={"month": "2026-11", "message": "What changed?"}
+        )
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_advisor_history.py:378: AssertionError
+________ test_memory_unavailable_chat_survives_and_has_no_budget_effect ________
+
+client = <starlette.testclient.TestClient object at 0x7f18d30e7680>
+db = <sqlalchemy.orm.session.Session object at 0x7f18d0fb3d40>, enabled = None
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d0f80d00>
+
+    def test_memory_unavailable_chat_survives_and_has_no_budget_effect(
+        client, db, enabled, monkeypatch
+    ):
+        def broken(*args, **kwargs):
+            raise advisor_memory.MemoryError()
+    
+        monkeypatch.setattr(advisor_memory, "memory_call", broken)
+        monkeypatch.setattr(
+            "abacus.advisor.chat_with_model", lambda *args: "Chat without memory."
+        )
+        request = AdvisorIn(month="2027-01", message="Additional savings?")
+        before = budget_context(db, request)
+        result = client.post("/api/advisor/chat", json=request.model_dump()).json()
+>       assert result["context"]["advisor_memory"]["status"] == "unavailable"
+               ^^^^^^^^^^^^^^^^^
+E       KeyError: 'context'
+
+backend/tests/test_advisor_memory.py:73: KeyError
+_______________ test_private_memory_never_enters_public_research _______________
+
+client = <starlette.testclient.TestClient object at 0x7f18d30e7570>
+enabled = None
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d0fdde80>
+
+    def test_private_memory_never_enters_public_research(client, enabled, monkeypatch):
+        secret = "PRIVATE_MEMORA_CUT_USD_50_AND_PAYEE_7821"
+        monkeypatch.setattr(
+            advisor_memory, "memory_call", lambda *a, **k: {"items": [note(text=secret)]}
+        )
+        research_requests, messages = [], []
+    
+        def research(request, today):
+            research_requests.append(request.model_dump())
+            assert secret not in request.model_dump_json()
+            return {"status": "disabled", "sources": []}
+    
+        def model(model, chat, schema=None):
+            messages.extend(chat)
+            assert secret in chat[0]["content"]
+            return "You previously intended to cut spending; progress is unknown."
+    
+        monkeypatch.setattr("abacus.advisor.gather_research", research)
+        monkeypatch.setattr("abacus.advisor.chat_with_model", model)
+        result = client.post(
+            "/api/advisor/chat",
+            json={
+                "month": "2027-01",
+                "message": "Additional savings?",
+                "research_topic": "New York hotels January 2027",
+            },
+        )
+>       assert result.status_code == 200
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_advisor_memory.py:139: AssertionError
+__________ test_forget_during_answer_discards_reply_and_stale_history __________
+
+client = <starlette.testclient.TestClient object at 0x7f18d907ebe0>
+enabled = None
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d0fde2e0>
+
+    def test_forget_during_answer_discards_reply_and_stale_history(
+        client, enabled, monkeypatch
+    ):
+        monkeypatch.setattr(
+            advisor_memory, "memory_call", lambda *a, **k: {"items": [note()]}
+        )
+    
+        def answer(*a):
+            advisor_memory.invalidate_memory()
+            return "This answer used an older note."
+    
+        monkeypatch.setattr("abacus.advisor.chat_with_model", answer)
+>       assert (
+            client.post(
+                "/api/advisor/chat", json={"month": "2027-01", "message": "Savings?"}
+            ).status_code
+            == 409
+        )
+E       AssertionError: assert 503 == 409
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+E        +    where <Response [503 Service Unavailable]> = post('/api/advisor/chat', json={'month': '2027-01', 'message': 'Savings?'})
+E        +      where post = <starlette.testclient.TestClient object at 0x7f18d907ebe0>.post
+
+backend/tests/test_advisor_memory.py:250: AssertionError
+__ test_standard_instructions_are_short_and_keep_accounting_and_privacy_rules __
+
+    def test_standard_instructions_are_short_and_keep_accounting_and_privacy_rules():
+        value = system_instructions(
+            request(),
+            {
+                "forecast_comparison": {"month": "2026-11"},
+                "spending_history": {"months": []},
+            },
+        )
+>       assert len(value) < 4400
+E       AssertionError: assert 4566 < 4400
+E        +  where 4566 = len('You are Abacus Budget advisor: read-only, practical, concise. Answer in concise Markdown with a recommendation, suppo...Suggest optional cuts supported by recorded spending; distinguish recorded increases from forecasts and proven causes.')
+
+backend/tests/test_advisor_prompts.py:20: AssertionError
+___________ test_refunds_negative_mean_suggests_zero_and_fees_count ____________
+
+client = <starlette.testclient.TestClient object at 0x7f18d1d43790>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+account_id = '6dba4726-dccb-430b-b875-e05ebef7c6e3', clock = None
+
+    def test_refunds_negative_mean_suggests_zero_and_fees_count(
+        client, category_id, account_id, clock
+    ):
+        transaction(client, account_id, category_id, "2026-10-01", 10000, "refund")
+        transaction(client, account_id, category_id, "2026-10-02", 1500, "fee")
+        result = client.get("/api/spending/averages?end=2026-10").json()
+        row = next(c for c in result["categories"] if c["id"] == category_id)
+>       assert row["average"] == -8500 and row["suggested_guide"] == 0
+E       assert (-708 == -8500)
+
+backend/tests/test_category_planning.py:83: AssertionError
+_____________________ test_minor_unit_means_round_half_up ______________________
+
+client = <starlette.testclient.TestClient object at 0x7f18d1d43ac0>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+account_id = '0f3f20a3-c132-40a7-b49d-c5749c1e5c6c', clock = None
+
+    def test_minor_unit_means_round_half_up(client, category_id, account_id, clock):
+        transaction(client, account_id, category_id, "2026-09-01", 1)
+        transaction(client, account_id, category_id, "2026-10-01", 2)
+        result = client.get("/api/spending/averages?end=2026-10").json()
+>       assert result["average"] == 2 and result["sample_count"] == 2
+E       assert (0 == 2)
+
+backend/tests/test_category_planning.py:90: AssertionError
+_________ test_advisor_treats_guides_as_information_not_added_expenses _________
+
+client = <starlette.testclient.TestClient object at 0x7f18d1d43570>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+account_id = 'caba6e55-e07a-438a-91cd-d8c8bb79172b'
+db = <sqlalchemy.orm.session.Session object at 0x7f18d1c01f40>, clock = None
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d3123e70>
+
+    def test_advisor_treats_guides_as_information_not_added_expenses(
+        client, category_id, account_id, db, clock, monkeypatch
+    ):
+        transaction(client, account_id, category_id, "2026-10-01", 10000)
+        client.patch(
+            "/api/categories/" + category_id + "/guide", json={"monthly_guide": 25000}
+        )
+        setting = db.get(Settings, 1)
+        setting.model = "local-test"
+        setting.advisor_enabled = True
+        db.commit()
+        captured = []
+        monkeypatch.setattr(
+            "abacus.advisor.chat_with_model",
+            lambda model, messages: (
+                captured.append(messages) or "Guides are references only."
+            ),
+        )
+        response = client.post(
+            "/api/advisor/chat",
+            json={"month": "2026-11", "message": "What is my category guide?"},
+        )
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_category_planning.py:221: AssertionError
+____ test_payment_status_idempotent_early_correctable_and_actuals_unchanged ____
+
+client = <starlette.testclient.TestClient object at 0x7f18d1d439b0>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+clock = [datetime.date(2026, 11, 7)]
+db = <sqlalchemy.orm.session.Session object at 0x7f18d1c1c050>
+
+    def test_payment_status_idempotent_early_correctable_and_actuals_unchanged(
+        client, category_id, clock, db
+    ):
+        item = bill(client, category_id, due_day=20)
+        baseline = client.get("/api/forecast?month=2026-11").json()
+        assert mark(client, item, "2026-11", paid_on="2026-11-06").status_code == 200
+        assert mark(client, item, "2026-11").json()["paid_on"] == "2026-11-06"
+        assert db.scalar(select(func.count()).select_from(BillPayment)) == 1
+        assert dues(client)["monthly_upcoming"][0]["paid"]
+        assert (
+            mark(client, item, "2026-11", paid_on="2026-11-05").json()["paid_on"]
+            == "2026-11-05"
+        )
+>       assert client.get("/api/forecast?month=2026-11").json() == baseline
+E       AssertionError: assert {'month': '20...: -12000, ...} == {'month': '20...: -12000, ...}
+E         
+E         Omitting 7 identical items, use -vv to show
+E         Differing items:
+E         {'actual': {'expenses': 0, 'status': 'complete', 'transaction_count': 0}} != {'actual': {'expenses': 0, 'status': 'partial', 'transaction_count': 0}}
+E         
+E         Full diff: (-: missing in left side, +: extra in left side)
+E           {
+E               'month': '2026-11',
+E               'income': 0,
+E               'expenses': 12000,
+E               'remaining': -12000,
+E               'deficit': True,
+E               'lines': [
+E                   {
+E                       'id': 'ed0371fc-7027-4e99-b2cd-57e2a88eda97',
+E                       'name': 'Monthly bill',
+E                       'amount': 12000,
+E                       'kind': 'payable',
+E                       'category_id': 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf',
+E                   },
+E               ],
+E               'actual': {
+E                   'expenses': 0,
+E         -         'status': 'partial',
+E         ?                     ^^ ^^^
+E         +         'status': 'complete',
+E         ?                    +++ ^^ ^
+E                   'transaction_count': 0,
+E               },
+E               'actual_deficit': False,
+E           }
+
+backend/tests/test_dues.py:279: AssertionError
+__ test_advisor_context_resolves_fresh_goal_and_rejects_deleted_inflight_goal __
+
+client = <starlette.testclient.TestClient object at 0x7f18d1d43130>
+db = <sqlalchemy.orm.session.Session object at 0x7f18d1c006e0>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d1b47770>
+
+    def test_advisor_context_resolves_fresh_goal_and_rejects_deleted_inflight_goal(
+        client, db, monkeypatch
+    ):
+        from abacus.advisor import budget_context, model_snapshot
+        from abacus.db import Session
+        from abacus.schemas import AdvisorIn
+    
+        item = goal(client)
+        settings = db.get(Settings, 1)
+        settings.model = "local-test"
+        settings.advisor_enabled = True
+        db.commit()
+        request = AdvisorIn(month="2026-11", message="Can I fund this?", plan_id=item["id"])
+        snapshot = model_snapshot(budget_context(db, request))
+        assert snapshot["selected_plan"]["amount_display"] == "USD 2,400.00"
+    
+        def answer(*args):
+            with Session() as write:
+                write.delete(write.get(Plan, item["id"]))
+                write.commit()
+            return "A stale answer must not be displayed."
+    
+        monkeypatch.setattr("abacus.advisor.chat_with_model", answer)
+        response = client.post("/api/advisor/chat", json=request.model_dump())
+>       assert response.status_code == 409, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 409
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_planning.py:139: AssertionError
+_____ test_linked_plan_follows_bill_changes_and_can_link_an_existing_goal ______
+
+client = <starlette.testclient.TestClient object at 0x7f18d907f790>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+
+    def test_linked_plan_follows_bill_changes_and_can_link_an_existing_goal(
+        client, category_id
+    ):
+        bill = annual_tax(client, category_id)
+        item = goal(client, "Taxes", 100000, "2026-12-31")
+        response = client.put(
+            "/api/planning/" + item["id"],
+            json=dict(
+                name="Taxes",
+                amount=99999,
+                target_date="2026-06-01",
+                recurring_id=bill["id"],
+            ),
+        )
+        assert response.status_code == 200
+        client.put(
+            "/api/recurring/" + bill["id"] + "/amount",
+            json=dict(month="2026-01", amount=180000, override=False),
+        )
+        row = client.get("/api/planning/" + item["id"]).json()
+        assert row["amount"] == 180000 and row["target_date"] == "2026-12-31"
+>       assert client.post("/api/planning/annual/" + bill["id"]).json()["id"] == item["id"]
+E       AssertionError: assert '2d293553-a42...-4c0dd85b2bd9' == 'c3b11d23-d8a...-974825b470cf'
+E         
+E         - c3b11d23-d8a8-4226-bc14-974825b470cf
+E         + 2d293553-a427-4796-b4cd-4c0dd85b2bd9
+
+backend/tests/test_planning.py:399: AssertionError
+_ test_linked_deadline_follows_the_bill_and_monthly_conversion_deactivates_it __
+
+client = <starlette.testclient.TestClient object at 0x7f18d1bfdbf0>
+db = <sqlalchemy.orm.session.Session object at 0x7f18d14475c0>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+
+    def test_linked_deadline_follows_the_bill_and_monthly_conversion_deactivates_it(
+        client, db, category_id
+    ):
+        from abacus.models import Recurring
+    
+        bill = annual_tax(client, category_id)
+        item = client.post("/api/planning/annual/" + bill["id"]).json()
+        source = db.get(Recurring, bill["id"])
+        source.due_month, source.due_day = 11, 30
+        db.commit()
+>       assert (
+            client.get("/api/planning/" + item["id"]).json()["target_date"] == "2026-11-30"
+        )
+E       AssertionError: assert '2027-11-30' == '2026-11-30'
+E         
+E         - 2026-11-30
+E         ?    ^
+E         + 2027-11-30
+E         ?    ^
+
+backend/tests/test_planning.py:461: AssertionError
+_________ test_advisor_rejects_a_linked_bill_changed_during_the_answer _________
+
+client = <starlette.testclient.TestClient object at 0x7f18d1bfd150>
+db = <sqlalchemy.orm.session.Session object at 0x7f18d1444410>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d30e00c0>
+
+    def test_advisor_rejects_a_linked_bill_changed_during_the_answer(
+        client, db, category_id, monkeypatch
+    ):
+        from abacus.db import Session
+        from abacus.models import AmountChange
+    
+        bill = annual_tax(client, category_id)
+        item = client.post("/api/planning/annual/" + bill["id"]).json()
+        settings = db.get(Settings, 1)
+        settings.model, settings.advisor_enabled = "local-test", True
+        db.commit()
+    
+        def answer(*args):
+            with Session() as write:
+                change = write.scalar(
+                    select(AmountChange).where(AmountChange.recurring_id == bill["id"])
+                )
+                change.amount = 180000
+                write.commit()
+            return "This answer used the old bill."
+    
+        monkeypatch.setattr("abacus.advisor.chat_with_model", answer)
+        response = client.post(
+            "/api/advisor/chat",
+            json=dict(month="2026-12", message="Can I fund this?", plan_id=item["id"]),
+        )
+>       assert response.status_code == 409, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 409
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_planning.py:496: AssertionError
+__________ test_web_advisor_response_contains_sources_but_no_mutation __________
+
+client = <starlette.testclient.TestClient object at 0x7f18d1d43570>
+db = <sqlalchemy.orm.session.Session object at 0x7f18d137f980>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d143a890>
+
+    def test_web_advisor_response_contains_sources_but_no_mutation(client, db, monkeypatch):
+        setting = db.get(Settings, 1)
+        setting.advisor_enabled = True
+        setting.model = "local"
+        db.commit()
+        configure(monkeypatch)
+        monkeypatch.setattr(
+            research,
+            "plan_research",
+            lambda *args: research.ResearchPlan(
+                queries=["western NY hotels July 2027"], missing_details=["Exact weekend"]
+            ),
+        )
+        monkeypatch.setattr(
+            research,
+            "search_query",
+            lambda q: [
+                {
+                    "title": "Hotel",
+                    "url": "https://example.com",
+                    "snippet": "A hotel in western NY",
+                }
+            ],
+        )
+        captured = []
+    
+        def model(tag, messages):
+            captured.extend(messages)
+            return "Confirm your weekend first. A hotel option is listed in [S1]."
+    
+        monkeypatch.setattr("abacus.advisor.chat_with_model", model)
+        response = client.post(
+            "/api/advisor/chat",
+            json=request(message="Plan a western NY trip in July 2027").model_dump(
+                mode="json"
+            ),
+        )
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_research.py:315: AssertionError
+______________ test_trends_constant_query_count_and_no_provenance ______________
+
+client = <starlette.testclient.TestClient object at 0x7f18d907f680>
+
+    def test_trends_constant_query_count_and_no_provenance(client):
+        statements = []
+    
+        def capture(_connection, _cursor, statement, _parameters, _context, _many):
+            statements.append(statement)
+    
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            response = client.get("/api/trends?end=2026-10")
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+        assert response.status_code == 200, response.text
+        assert len(response.json()) == 12
+        # Includes one request-scoped read of annual income estimates, not one per month.
+>       assert len(statements) <= 7
+E       AssertionError: assert 10 <= 7
+E        +  where 10 = len(['SELECT categories.id, categories.name, categories.monthly_guide \nFROM categories', 'SELECT amount_changes.id, amoun...changes.recurring_id, amount_changes.month, amount_changes.amount, amount_changes.override \nFROM amount_changes', ...])
+
+backend/tests/test_review_fixes.py:265: AssertionError
+_ test_plain_monthly_bill_phrase_is_parsed_deterministically[Could I pay a 200 monthly expense?] _
+
+message = 'Could I pay a 200 monthly expense?'
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "Could I take on another $200 monthly bill?",
+            "Could I pay a 200 monthly expense?",
+            "Try USD 200 bill per month",
+        ],
+    )
+    def test_plain_monthly_bill_phrase_is_parsed_deterministically(message):
+        bill = infer_monthly_bill(message, "2026-01", "USD")
+>       assert bill and bill.amount == 20000 and bill.start_month == "2026-01"
+E       assert (None)
+
+backend/tests/test_savings.py:234: AssertionError
+______ test_advisor_uses_same_projection_for_inferred_and_structured_bill ______
+
+client = <starlette.testclient.TestClient object at 0x7f18d907f680>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+db = <sqlalchemy.orm.session.Session object at 0x7f18d1aa3a70>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d1154bb0>
+
+    def test_advisor_uses_same_projection_for_inferred_and_structured_bill(
+        client, category_id, db, monkeypatch
+    ):
+        baseline(client, category_id, annual=True)
+        client.put("/api/savings", json={"amount": 50000, "month": "2026-06", "floor": 0})
+        setting = db.get(Settings, 1)
+        setting.model = "local-test"
+        setting.advisor_enabled = True
+        db.commit()
+        captured = []
+        monkeypatch.setattr(
+            "abacus.advisor.chat_with_model",
+            lambda model, messages: (
+                captured.append(messages) or "The projection drops below zero in July."
+            ),
+        )
+        response = client.post(
+            "/api/advisor/chat",
+            json={
+                "month": "2026-06",
+                "message": "Could I take on another $200 monthly bill?",
+            },
+        )
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_savings.py:277: AssertionError
+__________ test_advisor_monthly_budget_context_without_saved_savings ___________
+
+client = <starlette.testclient.TestClient object at 0x7f18d1bfcd10>
+category_id = 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf'
+db = <sqlalchemy.orm.session.Session object at 0x7f18d137ec60>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f18d1293460>
+
+    def test_advisor_monthly_budget_context_without_saved_savings(
+        client, category_id, db, monkeypatch
+    ):
+        baseline(client, category_id)
+        setting = db.get(Settings, 1)
+        setting.model = "local-test"
+        setting.advisor_enabled = True
+        db.commit()
+        monkeypatch.setattr(
+            "abacus.advisor.chat_with_model",
+            lambda *a: "The monthly budget has room; savings is not set.",
+        )
+        response = client.post(
+            "/api/advisor/chat",
+            json={"month": "2026-01", "message": "Could I add a $200 monthly bill?"},
+        )
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+E       assert 503 == 200
+E        +  where 503 = <Response [503 Service Unavailable]>.status_code
+
+backend/tests/test_savings.py:524: AssertionError
+=========================== short test summary info ============================
+FAILED backend/tests/test_advisor.py::test_savings_question_keeps_existing_cuts_in_the_current_baseline - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_advisor.py::test_chat_snapshot_is_fresh_aggregated_and_read_only - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_advisor.py::test_chat_errors_do_not_change_budget[error0-504] - assert 503 == 504
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_advisor_history.py::test_private_history_reaches_only_local_model_and_never_brave - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_advisor_history.py::test_search_adapter_receives_only_public_request_fields - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_advisor_history.py::test_actual_comparison_ignores_forecast_edits_and_excludes_repayments - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_advisor_memory.py::test_memory_unavailable_chat_survives_and_has_no_budget_effect - KeyError: 'context'
+FAILED backend/tests/test_advisor_memory.py::test_private_memory_never_enters_public_research - assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_advisor_memory.py::test_forget_during_answer_discards_reply_and_stale_history - AssertionError: assert 503 == 409
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+ +    where <Response [503 Service Unavailable]> = post('/api/advisor/chat', json={'month': '2027-01', 'message': 'Savings?'})
+ +      where post = <starlette.testclient.TestClient object at 0x7f18d907ebe0>.post
+FAILED backend/tests/test_advisor_prompts.py::test_standard_instructions_are_short_and_keep_accounting_and_privacy_rules - AssertionError: assert 4566 < 4400
+ +  where 4566 = len('You are Abacus Budget advisor: read-only, practical, concise. Answer in concise Markdown with a recommendation, suppo...Suggest optional cuts supported by recorded spending; distinguish recorded increases from forecasts and proven causes.')
+FAILED backend/tests/test_category_planning.py::test_refunds_negative_mean_suggests_zero_and_fees_count - assert (-708 == -8500)
+FAILED backend/tests/test_category_planning.py::test_minor_unit_means_round_half_up - assert (0 == 2)
+FAILED backend/tests/test_category_planning.py::test_advisor_treats_guides_as_information_not_added_expenses - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_dues.py::test_payment_status_idempotent_early_correctable_and_actuals_unchanged - AssertionError: assert {'month': '20...: -12000, ...} == {'month': '20...: -12000, ...}
+  
+  Omitting 7 identical items, use -vv to show
+  Differing items:
+  {'actual': {'expenses': 0, 'status': 'complete', 'transaction_count': 0}} != {'actual': {'expenses': 0, 'status': 'partial', 'transaction_count': 0}}
+  
+  Full diff: (-: missing in left side, +: extra in left side)
+    {
+        'month': '2026-11',
+        'income': 0,
+        'expenses': 12000,
+        'remaining': -12000,
+        'deficit': True,
+        'lines': [
+            {
+                'id': 'ed0371fc-7027-4e99-b2cd-57e2a88eda97',
+                'name': 'Monthly bill',
+                'amount': 12000,
+                'kind': 'payable',
+                'category_id': 'cf33dcd8-9bde-4f1c-850b-d459b6be94cf',
+            },
+        ],
+        'actual': {
+            'expenses': 0,
+  -         'status': 'partial',
+  ?                     ^^ ^^^
+  +         'status': 'complete',
+  ?                    +++ ^^ ^
+            'transaction_count': 0,
+        },
+        'actual_deficit': False,
+    }
+FAILED backend/tests/test_planning.py::test_advisor_context_resolves_fresh_goal_and_rejects_deleted_inflight_goal - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 409
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_planning.py::test_linked_plan_follows_bill_changes_and_can_link_an_existing_goal - AssertionError: assert '2d293553-a42...-4c0dd85b2bd9' == 'c3b11d23-d8a...-974825b470cf'
+  
+  - c3b11d23-d8a8-4226-bc14-974825b470cf
+  + 2d293553-a427-4796-b4cd-4c0dd85b2bd9
+FAILED backend/tests/test_planning.py::test_linked_deadline_follows_the_bill_and_monthly_conversion_deactivates_it - AssertionError: assert '2027-11-30' == '2026-11-30'
+  
+  - 2026-11-30
+  ?    ^
+  + 2027-11-30
+  ?    ^
+FAILED backend/tests/test_planning.py::test_advisor_rejects_a_linked_bill_changed_during_the_answer - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 409
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_research.py::test_web_advisor_response_contains_sources_but_no_mutation - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_review_fixes.py::test_trends_constant_query_count_and_no_provenance - AssertionError: assert 10 <= 7
+ +  where 10 = len(['SELECT categories.id, categories.name, categories.monthly_guide \nFROM categories', 'SELECT amount_changes.id, amoun...changes.recurring_id, amount_changes.month, amount_changes.amount, amount_changes.override \nFROM amount_changes', ...])
+FAILED backend/tests/test_savings.py::test_plain_monthly_bill_phrase_is_parsed_deterministically[Could I pay a 200 monthly expense?] - assert (None)
+FAILED backend/tests/test_savings.py::test_advisor_uses_same_projection_for_inferred_and_structured_bill - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+FAILED backend/tests/test_savings.py::test_advisor_monthly_budget_context_without_saved_savings - AssertionError: {"detail":"Advisor database access is unavailable. Run uv run --no-sync python scripts/setup_advisor.py, then restart Abacus. No writable connection was used for this request."}
+assert 503 == 200
+ +  where 503 = <Response [503 Service Unavailable]>.status_code
+23 failed, 489 passed, 3 subtests passed in 22.52s

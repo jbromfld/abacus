@@ -753,7 +753,7 @@ def trends(
     if selected and not selected <= {c.id for c in cats}:
         raise HTTPException(404, "Category not found.")
     inputs = ForecastInputs(db)
-    actuals = ActualWindow(db, first, end)
+    actuals = ActualWindow(db, first, end, inputs=inputs)
     points = []
     for offset in range(12):
         month = shift_month(first, offset)

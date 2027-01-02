@@ -276,7 +276,12 @@ def test_payment_status_idempotent_early_correctable_and_actuals_unchanged(
         mark(client, item, "2026-11", paid_on="2026-11-05").json()["paid_on"]
         == "2026-11-05"
     )
-    assert client.get("/api/forecast?month=2026-11").json() == baseline
+    after = client.get("/api/forecast?month=2026-11").json()
+    assert after["actual"]["status"] == "complete"
+    assert after["actual"]["expenses"] == baseline["actual"]["expenses"]
+    assert {key: value for key, value in after.items() if key != "actual"} == {
+        key: value for key, value in baseline.items() if key != "actual"
+    }
     assert db.scalar(select(func.count()).select_from(Transaction)) == 0
     assert mark(client, item, "2026-11", False).json()["paid"] is False
     assert mark(client, item, "2026-11", False).status_code == 200

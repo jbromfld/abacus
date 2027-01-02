@@ -10,7 +10,6 @@ from sqlalchemy import select
 from .budget import annual_due_month, effective_change, scheduled_amount, shift_month
 from .clock import local_today
 from .models import (
-    Account,
     AmountChange,
     BillPayment,
     Recurring,
@@ -102,11 +101,14 @@ def next_unpaid_occurrence(db, item):
     return None
 
 
-def bill_completion_by_month(db, first, last):
+def bill_completion_by_month(db, first, last, schedules=None, changes_by_schedule=None):
     """A month closes after its bills and following-month card bills are paid."""
-    changes = defaultdict(list)
-    for change in db.scalars(select(AmountChange)):
-        changes[change.recurring_id].append(change)
+    if schedules is None:
+        schedules = db.scalars(select(Recurring)).all()
+    if changes_by_schedule is None:
+        changes_by_schedule = defaultdict(list)
+        for change in db.scalars(select(AmountChange)):
+            changes_by_schedule[change.recurring_id].append(change)
     paid = {
         (payment.recurring_id, payment.period)
         for payment in db.scalars(select(BillPayment))
@@ -117,23 +119,18 @@ def bill_completion_by_month(db, first, last):
         for row in db.scalars(select(RecurringDebit))
         if row.transaction_id is not None
     )
-    items = db.scalars(select(Recurring).where(Recurring.kind == "payable")).all()
-    credit_card_ids = set(
-        db.scalars(
-            select(Account.id).where(Account.account_type == "credit_card")
-        ).all()
-    )
+    items = [item for item in schedules if item.kind == "payable"]
     result = {}
     month = first
     while month <= last:
         complete = True
         for item in items:
             if item.frequency == "monthly":
-                row = occurrence(item, changes[item.id], month)
+                row = occurrence(item, changes_by_schedule[item.id], month)
                 period = month
             elif item.frequency == "annual":
                 period = month[:4]
-                row = occurrence(item, changes[item.id], period)
+                row = occurrence(item, changes_by_schedule[item.id], period)
                 if row and row["due_date"][:7] != month:
                     row = None
             else:
@@ -142,9 +139,10 @@ def bill_completion_by_month(db, first, last):
             if row and (item.id, period) not in paid:
                 complete = False
                 break
-            if item.account_id in credit_card_ids and item.frequency == "monthly":
+            # Recurring.account_id is validated as a credit card when linked.
+            if item.account_id and item.frequency == "monthly":
                 card_period = shift_month(month, 1)
-                card_row = occurrence(item, changes[item.id], card_period)
+                card_row = occurrence(item, changes_by_schedule[item.id], card_period)
                 if card_row and (item.id, card_period) not in paid:
                     complete = False
                     break

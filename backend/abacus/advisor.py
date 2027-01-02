@@ -148,7 +148,9 @@ def budget_context(db, request):
         }
     categories = db.scalars(select(Category).order_by(Category.name)).all()
     recent = []
-    actuals = ActualWindow(db, shift_month(request.month, -2), request.month)
+    actuals = ActualWindow(
+        db, shift_month(request.month, -2), request.month, inputs=inputs
+    )
     for offset in (-2, -1, 0):
         month = shift_month(request.month, offset)
         values = actuals.actual(month)

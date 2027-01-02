@@ -376,8 +376,9 @@ def test_funding_gap_does_not_assume_other_budget_room_is_reassigned(
 
 
 def test_linked_plan_follows_bill_changes_and_can_link_an_existing_goal(
-    client, category_id
+    client, category_id, monkeypatch
 ):
+    monkeypatch.setattr("abacus.planning.local_today", lambda: date(2026, 11, 11))
     bill = annual_tax(client, category_id)
     item = goal(client, "Taxes", 100000, "2026-12-31")
     response = client.put(
@@ -449,10 +450,11 @@ def test_later_annual_cycle_does_not_reuse_this_year_contributions(
 
 
 def test_linked_deadline_follows_the_bill_and_monthly_conversion_deactivates_it(
-    client, db, category_id
+    client, db, category_id, monkeypatch
 ):
     from abacus.models import Recurring
 
+    monkeypatch.setattr("abacus.planning.local_today", lambda: date(2026, 11, 11))
     bill = annual_tax(client, category_id)
     item = client.post("/api/planning/annual/" + bill["id"]).json()
     source = db.get(Recurring, bill["id"])

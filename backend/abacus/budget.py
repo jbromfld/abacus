@@ -132,7 +132,7 @@ class ForecastInputs:
 class ActualWindow:
     """Two bounded aggregate reads; no descriptions/provenance loaded for totals."""
 
-    def __init__(self, db, first, last):
+    def __init__(self, db, first, last, inputs=None):
         start = date.fromisoformat(first + "-01")
         finish = date.fromisoformat(shift_month(last, 1) + "-01")
         month = func.date_trunc("month", Transaction.date)
@@ -155,7 +155,13 @@ class ActualWindow:
 
         self.completed = {
             month
-            for month, complete in bill_completion_by_month(db, first, last).items()
+            for month, complete in bill_completion_by_month(
+                db,
+                first,
+                last,
+                schedules=inputs.schedules if inputs else None,
+                changes_by_schedule=inputs.changes_by_schedule if inputs else None,
+            ).items()
             if complete
         }
 

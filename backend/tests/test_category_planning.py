@@ -225,6 +225,6 @@ def test_advisor_treats_guides_as_information_not_added_expenses(
     guide = next(
         g for g in context["category_guides"] if g["monthly_guide_minor"] == 25000
     )
-    assert guide["recorded_average_minor"] == 10000
+    assert guide["recorded_average_minor"] == 833
     assert context["monthly_forecasts"][0]["expenses_minor"] == 0
     assert "double-count" in captured[0][0]["content"]

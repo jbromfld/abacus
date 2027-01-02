@@ -8,7 +8,7 @@ import pytest
 from abacus import research
 from abacus.advisor_history import spending_history
 from abacus.db import read_only_session
-from abacus.models import Category, Settings, Transaction
+from abacus.models import Category, Settings, StatementImport, Transaction
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
@@ -444,3 +444,93 @@ def test_overview_comparison_is_model_independent_and_uses_latest_finished_month
     assert value["comparison"]["totals"]["change_minor"] == 30000
     assert "budget_impact" not in value["comparison"]
     assert db.get(Settings, 1).advisor_enabled is False
+
+
+def test_overview_skips_unfinished_month_and_uses_selected_month_import_coverage(
+    client, db, account_id, category_id, monkeypatch
+):
+    monkeypatch.setattr("abacus.main.local_today", lambda: date(2027, 1, 8))
+    card_response = client.post(
+        "/api/accounts",
+        json={"name": "Overview comparison card", "account_type": "credit_card"},
+    )
+    assert card_response.status_code == 201, card_response.text
+    card_id = card_response.json()["id"]
+    bill_response = client.post(
+        "/api/recurring",
+        json={
+            "name": "Overview comparison bill",
+            "kind": "payable",
+            "frequency": "monthly",
+            "amount": 50000,
+            "category_id": category_id,
+            "start_month": "2026-11",
+            "payment_tracking_start": "2026-11-01",
+            "due_day": 15,
+            "account_id": card_id,
+        },
+    )
+    assert bill_response.status_code == 201, bill_response.text
+    bill_id = bill_response.json()["id"]
+    for period in ("2026-11", "2026-12"):
+        paid = client.put(
+            f"/api/recurring/{bill_id}/payments/{period}",
+            json={"paid": True},
+        )
+        assert paid.status_code == 200, paid.text
+
+    add(db, account_id, category_id, "2026-10-03", 10000)
+    add(db, account_id, category_id, "2026-11-03", 20000)
+    add(db, account_id, category_id, "2026-12-03", 90000)
+    db.add(
+        StatementImport(
+            account_id=card_id,
+            period="2026-11",
+            file_hash="a" * 64,
+            filename="november.csv",
+            status="committed",
+            source={},
+            rows=[],
+        )
+    )
+    db.commit()
+
+    response = client.get("/api/spending/comparison")
+    assert response.status_code == 200, response.text
+    comparison = response.json()["comparison"]
+    assert comparison["previous_month"] == "2026-10"
+    assert comparison["month"] == "2026-11"
+    assert comparison["totals"]["change_minor"] == 10000
+    assert comparison["credit_card_coverage"] == [
+        {"account_id": card_id, "name": "Overview comparison card", "imported": True}
+    ]
+
+
+def test_overview_comparison_is_unavailable_without_two_complete_months(
+    client, category_id, monkeypatch
+):
+    monkeypatch.setattr("abacus.main.local_today", lambda: date(2027, 1, 8))
+    card_response = client.post(
+        "/api/accounts",
+        json={"name": "Unpaid comparison card", "account_type": "credit_card"},
+    )
+    assert card_response.status_code == 201, card_response.text
+    bill_response = client.post(
+        "/api/recurring",
+        json={
+            "name": "Always unpaid card bill",
+            "kind": "payable",
+            "frequency": "monthly",
+            "amount": 50000,
+            "category_id": category_id,
+            "start_month": "2025-01",
+            "payment_tracking_start": "2025-01-01",
+            "due_day": 15,
+            "account_id": card_response.json()["id"],
+        },
+    )
+    assert bill_response.status_code == 201, bill_response.text
+
+    response = client.get("/api/spending/comparison")
+    assert response.status_code == 200, response.text
+    assert response.json()["comparison"] is None

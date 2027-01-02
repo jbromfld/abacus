@@ -84,16 +84,17 @@ export default function AdvisorComparison({
           <p>
             {periodDescription} Purchases and fees minus refunds, grouped by
             transaction date. Card payments and transfers are excluded. Month
-            status reflects tracked bill payments, not transaction import
-            coverage.
+            completion reflects tracked bills due that month and linked card
+            bills due the following month; imports do not establish completion.
           </p>
           {(comparison.previous_status !== 'complete' ||
             comparison.current_status !== 'complete') && (
             <p className="notice" role="status">
               {monthLabel(comparison.previous_month)}:{' '}
               {comparison.previous_status}. {monthLabel(comparison.month)}:{' '}
-              {comparison.current_status}. Partial means one or more tracked
-              bill occurrences due that month remain unpaid.
+              {comparison.current_status}. A month stays partial while tracked
+              bills due that month or linked card bills due the next month are
+              unpaid.
             </p>
           )}
           {comparison.credit_card_coverage?.some((card) => !card.imported) && (
@@ -142,7 +143,9 @@ export default function AdvisorComparison({
                         <tr
                           key={card.name}
                           className={
-                            over !== null && over > 0 ? 'over-budget' : undefined
+                            over !== null && over > 0
+                              ? 'over-budget'
+                              : undefined
                           }
                         >
                           <th>{card.name}</th>
@@ -168,8 +171,7 @@ export default function AdvisorComparison({
                 </table>
               </div>
               {projectedCards.some(
-                (card) =>
-                  card.actual !== null && card.actual > card.projected,
+                (card) => card.actual !== null && card.actual > card.projected,
               ) && (
                 <p className="notice danger" role="status">
                   One or more cards are over their estimated bill amount.
@@ -182,9 +184,10 @@ export default function AdvisorComparison({
             {rows(comparison.categories, 'By category')}
           </details>
           <p>
-              These are recorded charges and debits, not forecast allowances,
-              statement balances, or proof of why spending changed. Partial
-              status means a tracked bill occurrence is unpaid.
+            These are recorded charges and debits, not forecast allowances,
+            statement balances, or proof of why spending changed. Partial status
+            means a tracked bill due that month or a linked card bill due the
+            following month is unpaid.
           </p>
         </div>
       </section>

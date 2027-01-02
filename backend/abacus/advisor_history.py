@@ -133,7 +133,7 @@ def spending_history(db, selected_month, today, categories):
         "start_month": first,
         "end_month": end,
         "months": [{"month": month, "status": statuses[month]} for month in months],
-        "basis": "Recorded net spending by transaction date. Refunds reduce spending; card payments and transfers are excluded. Changes compare the first and last month in each 2- or 3-month window, not sums. Current/future months are excluded. Month status is complete when all tracked bill occurrences due in that month are paid; otherwise it is partial. This status does not indicate transaction import coverage.",
+        "basis": "Recorded net spending by transaction date. Refunds reduce spending; card payments and transfers are excluded. Changes compare the first and last month in each 2- or 3-month window, not sums. Current/future months are excluded. Month status is complete when tracked bill occurrences due in that month and linked credit card bills due the following month are paid; otherwise it is partial. This status does not indicate transaction import coverage.",
         "categories": category_rows,
         "payees": payee_rows[:MAX_PAYEES],
         "payee_limit": MAX_PAYEES,
@@ -208,11 +208,19 @@ def spending_comparison(db, history):
 
 
 def latest_spending_comparison(db, today):
-    """Overview needs two aggregate months, without loading merchant descriptions."""
+    """Overview uses the latest two complete months from a 12-month window."""
     end = shift_month(today.strftime("%Y-%m"), -1)
-    start = shift_month(end, -1)
+    start = shift_month(end, -11)
     actuals = ActualWindow(db, start, end)
-    months = [start, end]
+    months = []
+    month = start
+    while month <= end:
+        if month in actuals.completed:
+            months.append(month)
+        month = shift_month(month, 1)
+    months = months[-2:]
+    if len(months) < 2:
+        return None
     statuses = {month: actuals.actual(month)["status"] for month in months}
     categories = db.scalars(select(Category).order_by(Category.name)).all()
     history = {
@@ -235,7 +243,7 @@ def latest_spending_comparison(db, today):
         db.scalars(
             select(StatementImport.account_id)
             .where(
-                StatementImport.period == end,
+                StatementImport.period == comparison["month"],
                 StatementImport.status == "committed",
             )
             .distinct()

@@ -204,13 +204,15 @@ Forecast responses separate `income`, `expenses`, `remaining`, `deficit`, `lines
 `actual`, and `actual_deficit`. Actuals group by transaction date, not statement
 period. Actual trend values are recorded spending totals, with zero when no
 spending is recorded. Month status is `complete` when all tracked bill
-occurrences due that month are paid and `partial` otherwise. Breakdowns include
+occurrences due that month and linked credit card bills due the following month
+are paid, and `partial` otherwise. Breakdowns include
 charges/refunds/net, category aggregates, entries, and month status. Forecast
 breakdowns require full calendar-month boundaries.
 
 Only occurrences with configured payment tracking and a due date affect status.
 Manual confirmations and recorded ACH debits both count as paid; a month with
-no tracked occurrences is complete. The former manual `PUT /api/months/{month}`
+no tracked occurrences is complete. Linked card bills due in the following month
+also affect the prior month’s status. The former manual `PUT /api/months/{month}`
 marker is no longer available.
 
 ## Savings projections
@@ -453,8 +455,9 @@ It contains `previous_month`, `month`, completeness statuses, `totals`, `account
 (named accounts only, no IDs), and `categories`. Rows contain `previous_minor`,
 `current_minor`, and `change_minor`: purchases and fees less refunds, by transaction
 date. Card payments and transfers are excluded. Months without recorded spending
-produce zero values. Status is complete when all tracked bills due that month are
-paid and partial otherwise; status does not describe transaction import coverage.
+produce zero values. Status is complete when all tracked bills due that month and
+linked credit card bills due the following month are paid, and partial otherwise;
+status does not describe transaction import coverage.
 
 Its `budget_impact` rows subtract actual recorded spending from planned income for
 each comparison month. Unrecorded income yields unknown room.
@@ -471,10 +474,13 @@ minor units for UI calculations.
 
 
 `GET /api/spending/comparison` is a deterministic Overview read, available without
-Budget advisor enabled. It returns `{today,comparison}` for the latest two finished
-months in `APP_TIMEZONE`, including account/category deltas and completeness. It
-never invokes Ollama or web research and does not depend on the selected forecast
-month. Refunds reduce spending; payments/transfers are excluded.
+Budget advisor enabled. It returns `{today,comparison}` for the latest two complete
+months among the last 12 finished calendar months in `APP_TIMEZONE`, including
+account/category deltas and completeness. `comparison` is null when fewer than two
+complete months exist in that window. Completion includes linked card bills due
+the following month. The endpoint never invokes Ollama or web research and does
+not depend on the selected forecast month. Refunds reduce spending;
+payments/transfers are excluded.
 
 ### Permanent budget-alert acknowledgements
 

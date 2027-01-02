@@ -9,7 +9,14 @@ from sqlalchemy import select
 
 from .budget import annual_due_month, effective_change, scheduled_amount, shift_month
 from .clock import local_today
-from .models import AmountChange, BillPayment, Recurring, RecurringDebit, Transaction
+from .models import (
+    Account,
+    AmountChange,
+    BillPayment,
+    Recurring,
+    RecurringDebit,
+    Transaction,
+)
 
 
 def automatic_occurrence(item, period):
@@ -96,7 +103,7 @@ def next_unpaid_occurrence(db, item):
 
 
 def bill_completion_by_month(db, first, last):
-    """A month is complete when every tracked bill occurrence due then is paid."""
+    """A month closes after its bills and following-month card bills are paid."""
     changes = defaultdict(list)
     for change in db.scalars(select(AmountChange)):
         changes[change.recurring_id].append(change)
@@ -111,6 +118,10 @@ def bill_completion_by_month(db, first, last):
         if row.transaction_id is not None
     )
     items = db.scalars(select(Recurring).where(Recurring.kind == "payable")).all()
+    credit_card_ids = set(
+        db.scalars(select(Account.id).where(Account.account_type == "credit_card"))
+        .all()
+    )
     result = {}
     month = first
     while month <= last:
@@ -130,6 +141,12 @@ def bill_completion_by_month(db, first, last):
             if row and (item.id, period) not in paid:
                 complete = False
                 break
+            if item.account_id in credit_card_ids and item.frequency == "monthly":
+                card_period = shift_month(month, 1)
+                card_row = occurrence(item, changes[item.id], card_period)
+                if card_row and (item.id, card_period) not in paid:
+                    complete = False
+                    break
         result[month] = complete
         month = shift_month(month, 1)
     return result

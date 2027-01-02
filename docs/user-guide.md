@@ -320,9 +320,10 @@ breakdown. Historical category filters do not change Transactions' description s
 
 The numeric mean uses eligible past months in that window. Current/future months
 are excluded. Past months with recorded activity count, as do months where every
-tracked bill due that month is paid; a complete zero-spending month contributes
-zero. Past months with no recorded activity and an unpaid tracked bill are
-excluded. Refunds reduce the signed mean.
+tracked bill due that month and every linked card bill due the following month
+are paid; a complete zero-spending month contributes zero. Past months with no
+recorded activity and an unpaid tracked bill are excluded. Refunds reduce the
+signed mean.
 
 **Category means & planning guides** lists each category's mean and an editable
 monthly reference. Enter a guide manually, choose **Use mean**, or clear it. A
@@ -342,12 +343,19 @@ recording continues on the backend every minute; due-date and freshness cards ke
 their own local updates without resetting the transaction list.
 
 Month status is based only on tracked bill occurrences. A month is **complete**
-when every tracked monthly bill due that month and every tracked annual bill due
-that month is paid; otherwise it is **partial**. Manual confirmations and
-recorded ACH debits both count as paid. Undated allowances and bills without
-payment tracking are excluded. A month with no tracked occurrences is complete.
-This status does not measure statement or transaction import coverage. Actual
-spending totals still come from recorded transactions.
+when every tracked monthly and annual bill due that month is paid, plus every
+linked credit card bill due the following month; otherwise it is **partial**.
+Manual confirmations and recorded ACH debits both count as paid. Undated
+allowances and bills without payment tracking are excluded. A month with no
+tracked occurrences is complete. This status does not measure statement or
+transaction import coverage. Actual spending totals still come from recorded
+transactions.
+
+**What changed this month?** compares the latest two complete months found in the
+last 12 finished calendar months. An unpaid linked credit card bill for January,
+for example, keeps December incomplete until that bill is paid. If two complete
+months are not available in that window, the comparison explains why it cannot
+show a pair yet.
 
 ## Statement imports
 

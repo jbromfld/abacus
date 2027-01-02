@@ -191,6 +191,11 @@ Migration 0016 clears their obsolete saved plan records.
 | PUT | `/api/transactions/{id}` | Edit actual details using the transaction input schema; learns category memory |
 | DELETE | `/api/transactions/{id}` | Delete actual; does not erase learned payee memory |
 
+`GET /api/transactions` accepts either the existing `month` filter or inclusive
+`start` and `end` dates. Provide both range dates together; a complete date range
+takes precedence over `month`. Reversed ranges return 422. Filters apply before
+cursor paging.
+
 Transaction input: `date`, `description`, positive `amount`, `kind`, `account_id`,
 and `category_id` (required except for payments/transfers). Kinds are `purchase`,
 `refund`, `fee`, `payment`, `transfer`. Transactions are ordered newest date first.
@@ -488,8 +493,9 @@ checkpoint-based dismissal. The advisor login receives no access to this table.
 `{items,next_cursor}`. Pass `limit` (default 100, maximum 200) and return the
 opaque `next_cursor` as `cursor` for the next page. A null cursor ends the list.
 Transactions sort by date descending then ID ascending; imports sort by creation
-time descending then ID ascending. Transaction `month`, `category_id`, and literal
-`q` search filters apply before paging. Reset the cursor when filters change.
+time descending then ID ascending. Transaction `month` or inclusive `start`/`end`,
+`category_id`, and literal `q` search filters apply before paging. Reset the cursor
+when filters change.
 Malformed cursors and out-of-range limits return 422. Cursors describe the current
 data rather than a historical snapshot; refresh starts at the first page.
 

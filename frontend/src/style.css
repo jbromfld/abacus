@@ -2246,6 +2246,22 @@ dialog:has(.batch-table) {
 .history-controls {
   align-items: flex-end;
 }
+.month-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.month-stepper label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #829078;
+  font-size: 10px;
+}
+.month-stepper input {
+  min-width: 145px;
+  font-size: 12px;
+}
 .history-controls > .secondary {
   margin-bottom: 2px;
 }
@@ -2253,6 +2269,9 @@ dialog:has(.batch-table) {
   .history-controls {
     padding: 0 20px 18px;
     gap: 10px;
+  }
+  .month-stepper {
+    max-width: 100%;
   }
 }
 .form-grid > .checkbox {

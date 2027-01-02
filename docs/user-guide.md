@@ -237,6 +237,11 @@ day, choose the goal's target date yourself. The running cash forecast replaces
 the bill with one linked payment. Passing a deadline does not mark it paid or
 silently roll it into next year; an explicit paid confirmation releases its earmark.
 
+When a linked annual bill is confirmed paid, its plan is hidden from active plans
+and annual funding. Use **Show paid** in **Your plans** to review paid plans. Plans
+are kept; deleting remains a separate permanent action. Standalone plans have no
+linked bill payment status and remain visible.
+
 Plans share the one savings balance in earliest-target-date order, preserving the
 savings floor. Each card shows set aside, still needed, and a suggested monthly
 amount. Suggestions are not recorded transfers or proof of affordability. Without
@@ -273,14 +278,15 @@ entries**, **Transactions**, and **Historical trends**. Only the selected sectio
 is shown. Breakdown and entries share the date range, source, and selected
 category; switching to Transactions preserves those choices.
 
-**Expense breakdown** and **Transactions** follow the actual-spending period.
-Initially this is the month before the selected budget month; **Current month** switches to that selected month. The
-checkbox is shared with Overview. Previous/next controls step through complete
-months. In the breakdown month field, type **YYYY-MM** and press Enter or leave
-the field to apply it. Incomplete or out-of-range months do not change the period;
-Escape restores the current selection. Custom From/Through ranges remain available.
-Transaction search matches descriptions; rows can be added, edited, deleted, and
-assigned a named account and category.
+The top-right month picker sets the default period for every Spending section
+except **Historical trends**. **Expense breakdown**, **All expense entries**, and
+**Transactions** initially use the month before the selected budget month;
+**Current month** switches them to the selected month. In Expense breakdown and
+All expense entries, inclusive **From**/**Through** dates override the selected
+month. In Transactions, its own inclusive **From**/**Through** dates override the
+selected month. Changing the top-right month resets each section to its default
+month range. Transaction search matches descriptions; rows can be added, edited,
+deleted, and assigned a named account and category.
 
 Enter positive amounts for every transaction type:
 
@@ -297,7 +303,7 @@ charges/refunds/net, a bar chart, and individual records with account names. Cho
 a category bar/button/table row to open **All expense entries** for that category;
 **All categories** resets the filter. The entries section initially shows 50
 records; **Show more** reveals additional batches. **Transactions** separately
-provides search, manual entry/editing, and monthly completeness controls.
+provides date-range filtering, search, and manual entry/editing.
 
 Switch the breakdown to **Planned expenses** for recurring payables plus included
 purchases across complete calendar months. Forecast and actual ranges remain

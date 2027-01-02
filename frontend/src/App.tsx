@@ -220,6 +220,8 @@ export default function App() {
       !transactionRangeError,
     transactionRevision,
   );
+  const transactionLoading =
+    !transactionRangeError && transactionPage.loading;
   const transactions = transactionPage.items;
   const importPage = usePagedRecords<ImportSummary>(
     '/imports',
@@ -1517,14 +1519,14 @@ export default function App() {
                               <button
                                 className="secondary"
                                 aria-label="Refresh spending data"
-                                disabled={transactionPage.loading}
+                                disabled={transactionLoading}
                                 onClick={refresh}
                               >
                                 <RotateCcw
                                   size={16}
-                                  className={transactionPage.loading ? 'spin' : ''}
+                                  className={transactionLoading ? 'spin' : ''}
                                 />
-                                {transactionPage.loading ? 'Refreshing…' : 'Refresh'}
+                                {transactionLoading ? 'Refreshing…' : 'Refresh'}
                               </button>
                               <button onClick={() => openTransaction()}>
                                 <Plus size={16} />
@@ -1590,7 +1592,7 @@ export default function App() {
                           <button
                             disabled={
                               !transactionPage.hasPrevious ||
-                              transactionPage.loading
+                              transactionLoading
                             }
                             onClick={transactionPage.first}
                           >
@@ -1599,7 +1601,7 @@ export default function App() {
                           <button
                             disabled={
                               !transactionPage.next_cursor ||
-                              transactionPage.loading
+                              transactionLoading
                             }
                             onClick={transactionPage.next}
                           >
@@ -1634,7 +1636,7 @@ export default function App() {
                             </button>
                           </div>
                         )}
-                        {transactionRangeError ? null : transactionPage.loading ? (
+                        {transactionRangeError ? null : transactionLoading ? (
                           <p className="muted pad" role="status">
                             Loading transactions…
                           </p>

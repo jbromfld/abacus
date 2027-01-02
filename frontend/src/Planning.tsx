@@ -786,8 +786,10 @@ export function PlanningOverview({
   const annual = data.plans.filter((p) => p.monthly_allocation !== undefined);
   const point = data.projection?.months.find((p) => p.month === month);
   return (
-    <details className="panel planning-overview">
-      <summary>Annual expense funding & Planning</summary>
+    <section className="panel planning-overview">
+      <div className="section-head">
+        <h2>Annual expense funding &amp; Planning</h2>
+      </div>
       <div className="planning-overview-content">
         <div className="section-head">
           <p>
@@ -836,6 +838,6 @@ export function PlanningOverview({
           <SavingsSettings currency={currency} onChanged={onChanged} />
         </details>
       </div>
-    </details>
+    </section>
   );
 }

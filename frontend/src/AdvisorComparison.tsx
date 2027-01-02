@@ -25,10 +25,12 @@ type SpendingChange = {
 export default function AdvisorComparison({
   comparison,
   currency,
+  projectedCards = [],
   periodDescription = 'Latest two finished months through the selected month.',
 }: {
   comparison: SpendingComparison;
   currency: string;
+  projectedCards?: { name: string; projected: number; actual: number | null }[];
   periodDescription?: string;
 }) {
   const fmt = (value: number | null) =>
@@ -90,6 +92,72 @@ export default function AdvisorComparison({
           {rows(
             [comparison.totals, ...comparison.accounts],
             'By bank or card account',
+          )}
+          {projectedCards.length > 0 && (
+            <section
+              className="card-bill-comparison"
+              aria-label="Credit card bill actual versus estimate"
+            >
+              <h3>Credit card bills: actual vs estimate</h3>
+              <p>
+                Recorded card purchases and fees compared with each linked bill
+                estimate for {monthLabel(comparison.month, true)}.
+              </p>
+              <div
+                className="table-scroll"
+                tabIndex={0}
+                role="region"
+                aria-label="Credit card actual spending versus projected bill"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Credit card</th>
+                      <th>Estimate</th>
+                      <th>Actual charges</th>
+                      <th>Over estimate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {projectedCards.map((card) => {
+                      const over =
+                        card.actual === null
+                          ? null
+                          : card.actual - card.projected;
+                      return (
+                        <tr
+                          key={card.name}
+                          className={
+                            over !== null && over > 0 ? 'over-budget' : undefined
+                          }
+                        >
+                          <th>{card.name}</th>
+                          <td>{fmt(card.projected)}</td>
+                          <td>{fmt(card.actual)}</td>
+                          <td>
+                            {over === null
+                              ? 'Unknown'
+                              : over > 0
+                                ? `${fmt(over)} over`
+                                : over < 0
+                                  ? `${fmt(-over)} under`
+                                  : 'On estimate'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {projectedCards.some(
+                (card) =>
+                  card.actual !== null && card.actual > card.projected,
+              ) && (
+                <p className="notice danger" role="status">
+                  One or more cards are over their estimated bill amount.
+                </p>
+              )}
+            </section>
           )}
           <details>
             <summary>Category changes</summary>

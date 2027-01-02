@@ -129,6 +129,7 @@ export default function App() {
   const [spendingMode, setSpendingMode] = useState<
     'breakdown' | 'entries' | 'transactions' | 'historical'
   >('breakdown');
+  const [overviewMode, setOverviewMode] = useState<'upcoming' | 'changes' | 'planning'>('upcoming');
   const [historyEnd, setHistoryEnd] = useState(() =>
     actualMonthFor(monthNow()),
   );
@@ -976,13 +977,6 @@ export default function App() {
                         </button>
                       </div>
                     </div>
-                    <PlanningOverview
-                      month={month}
-                      onChanged={refresh}
-                      currency={currency}
-                      revision={revision}
-                      onOpen={() => setView('Planning')}
-                    />
                     {budgetAlerts.ready &&
                       forecast.deficit &&
                       !budgetAlerts.isDismissed('forecast_deficit', month) && (
@@ -1074,7 +1068,30 @@ export default function App() {
                           </button>
                         </div>
                       )}
-                    <div className="overview-grid">
+                    <div
+                      className="planning-mode spending-sections"
+                      role="group"
+                      aria-label="Overview section"
+                    >
+                      {([
+                        ['upcoming', 'Upcoming bills'],
+                        ['changes', 'What changed this month?'],
+                        ['planning', 'Annual expense funding & Planning'],
+                      ] as const).map(([value, label]) => (
+                        <button
+                          key={value}
+                          className={
+                            'chip ' +
+                            (overviewMode === value ? 'selected' : '')
+                          }
+                          aria-pressed={overviewMode === value}
+                          onClick={() => setOverviewMode(value)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {overviewMode === 'upcoming' && (
                       <UpcomingBills
                         currency={currency}
                         categories={categories}
@@ -1091,13 +1108,26 @@ export default function App() {
                         }}
                         onChanged={refresh}
                       />
+                    )}
+                    {overviewMode === 'changes' && (
                       <div className="overview-tools">
                         <OverviewComparison
                           currency={currency}
                           revision={revision}
+                          recurring={recurring}
+                          accounts={accounts}
                         />
                       </div>
-                    </div>
+                    )}
+                    {overviewMode === 'planning' && (
+                      <PlanningOverview
+                        month={month}
+                        onChanged={refresh}
+                        currency={currency}
+                        revision={revision}
+                        onOpen={() => setView('Planning')}
+                      />
+                    )}
                   </>
                 )}
                 {view === 'Recurring accounts' && (

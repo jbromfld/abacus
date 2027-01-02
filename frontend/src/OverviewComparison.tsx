@@ -1,18 +1,24 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
+import type { Account, Forecast, Recurring } from './api';
 import AdvisorComparison from './AdvisorComparison';
 import type { SpendingComparison } from './AdvisorComparison';
 
 export default function OverviewComparison({
   currency,
   revision,
+  recurring = [],
+  accounts = [],
 }: {
   currency: string;
   revision: number;
+  recurring?: Recurring[];
+  accounts?: Account[];
 }) {
   const [comparison, setComparison] = useState<SpendingComparison | null>(null);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [forecast, setForecast] = useState<Forecast | null>(null);
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
@@ -36,6 +42,16 @@ export default function OverviewComparison({
       controller.abort();
     };
   }, [revision, refresh]);
+  useEffect(() => {
+    if (!comparison) return;
+    let active = true;
+    api<Forecast>(`/forecast?month=${comparison.month}`)
+      .then((value) => {
+        if (active) setForecast(value);
+      })
+      .catch(() => { if (active) setForecast(null); });
+    return () => { active = false; };
+  }, [comparison?.month, revision, refresh]);
   useEffect(() => {
     const visible = () => {
       if (!document.hidden) setRefresh((n) => n + 1);
@@ -66,6 +82,37 @@ export default function OverviewComparison({
         <AdvisorComparison
           comparison={comparison}
           currency={currency}
+          projectedCards={
+            forecast
+              ? recurring
+                  .filter(
+                    (item) =>
+                      item.kind === 'payable' &&
+                      item.account_id &&
+                      accounts.some(
+                        (account) =>
+                          account.id === item.account_id &&
+                          account.account_type === 'credit_card',
+                      ) &&
+                      forecast.lines.some((line) => line.id === item.id),
+                  )
+                  .map((item) => {
+                    const name =
+                      accounts.find((account) => account.id === item.account_id)
+                        ?.name ?? item.name;
+                    return {
+                      name,
+                      projected: forecast.lines.find(
+                        (line) => line.id === item.id,
+                      )!.amount,
+                      actual:
+                        comparison.accounts.find(
+                          (account) => account.name === name,
+                        )?.current_minor ?? null,
+                    };
+                  })
+              : []
+          }
           periodDescription="Latest two finished months, independent of the selected forecast month."
         />
       ) : (

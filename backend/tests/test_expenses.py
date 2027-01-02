@@ -78,7 +78,7 @@ def test_actual_inclusive_range_categories_refunds_and_payment_exclusion(
         and groceries["net"] == 8000
     )
     assert result["months"] == [
-        {"month": "2025-02", "status": "partial", "partial_range": False}
+        {"month": "2025-02", "status": "complete", "partial_range": False}
     ]
     assert (
         result["net"]
@@ -112,17 +112,17 @@ def test_zero_net_category_stays_in_complete_breakdown(client, account_id, categ
     assert len(result["categories"]) == 1 and result["categories"][0]["net"] == 0
 
 
-def test_missing_complete_and_current_month_status(client):
+def test_month_status_uses_tracked_bill_payments_only(client):
     result = breakdown(client, "2025-01-01", "2025-03-31")
     assert result["entries"] == [] and result["categories"] == [] and result["net"] == 0
-    assert all(m["status"] == "missing" for m in result["months"])
-    client.put("/api/months/2025-02", json={"complete": True})
-    result = breakdown(client, "2025-01-01", "2025-03-31")
-    assert [m["status"] for m in result["months"]] == ["missing", "complete", "missing"]
+    assert [m["status"] for m in result["months"]] == [
+        "complete",
+        "complete",
+        "complete",
+    ]
     current = date.today().strftime("%Y-%m")
-    client.put("/api/months/" + current, json={"complete": True})
     result = breakdown(client, current + "-01", current + "-01")
-    assert result["months"][0]["status"] == "partial"
+    assert result["months"][0]["status"] == "complete"
 
 
 @pytest.mark.parametrize(

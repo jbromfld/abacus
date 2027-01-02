@@ -32,7 +32,7 @@ def test_month_shift_year_boundary():
     assert shift_month("2025-12", 1) == "2026-01"
 
 
-def test_actuals_refunds_payments_categories_and_missing(
+def test_actuals_refunds_payments_categories_and_bill_status(
     client, category_id, account_id
 ):
     for kind, amount in [
@@ -65,19 +65,16 @@ def test_actuals_refunds_payments_categories_and_missing(
     assert (
         december["actual"] == 750
         and december["categories"][category_id]["actual"] == 750
-        and december["status"] == "partial"
+        and december["status"] == "complete"
     )
-    assert points[-1]["actual"] is None and points[-1]["status"] == "missing"
-    client.put("/api/months/2026-01", json={"complete": True})
-    assert client.get("/api/trends?end=2026-01").json()[-1]["actual"] == 0
+    assert points[-1]["actual"] == 0 and points[-1]["status"] == "complete"
     assert client.get("/api/trends?end=2026-01").json()[-1]["status"] == "complete"
     current = date.today().strftime("%Y-%m")
-    client.put("/api/months/" + current, json={"complete": True})
     assert (
         client.get("/api/forecast", params={"month": current}).json()["actual"][
             "status"
         ]
-        == "partial"
+        == "complete"
     )
 
 
@@ -449,58 +446,3 @@ def test_due_month_only_overrides_and_midyear_rate_change(client, category_id):
     )
     assert client.get("/api/forecast?month=2026-05").json()["expenses"] == 18000
     assert client.get("/api/forecast?month=2027-05").json()["expenses"] == 15000
-
-
-@pytest.mark.parametrize(
-    "savings,combined,deficit",
-    [
-        (20000, 10000, False),
-        (10000, 0, False),
-        (9999, -1, True),
-        (0, -10000, True),
-        (None, -10000, True),
-    ],
-)
-def test_forecast_window_carries_cash_from_the_recorded_balance_month(
-    client, db, category_id, savings, combined, deficit
-):
-    from abacus.models import Settings
-
-    db.get(Settings, 1).savings_balance = savings
-    db.get(Settings, 1).savings_month = "2026-01"
-    db.commit()
-    for name, kind, amount in [
-        ("Income", "receivable", 10000),
-        ("Bill", "payable", 20000),
-    ]:
-        response = client.post(
-            "/api/recurring",
-            json={
-                "name": name,
-                "kind": kind,
-                "frequency": "monthly",
-                "amount": amount,
-                "start_month": "2026-01",
-                "category_id": category_id if kind == "payable" else None,
-            },
-        )
-        assert response.status_code == 201
-    rows = client.get(
-        "/api/forecasts",
-        params={"start": "2026-01", "months": 12, "include_savings": True},
-    ).json()
-    assert len(rows) == 12
-    for index, row in enumerate(rows):
-        assert row["remaining"] == -10000 and row["deficit"] is True
-        assert row["savings_balance"] == savings
-        expected = savings - 10000 * (index + 1) if savings is not None else None
-        assert row["projected_savings"] == row["remaining_with_savings"] == expected
-        assert row["savings_adjusted_deficit"] is (
-            expected < 0 if expected is not None else True
-        )
-    if savings is not None:
-        assert rows[0]["remaining_with_savings"] == combined
-    assert rows[0]["savings_adjusted_deficit"] is deficit
-    # The ordinary monthly forecast and user-entered savings are untouched.
-    assert client.get("/api/forecast?month=2026-01").json()["deficit"] is True
-    assert db.get(Settings, 1).savings_balance == savings

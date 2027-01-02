@@ -18,7 +18,7 @@ extraction and Budget advisor; Brave adds optional public web research.
 | Feature | Documentation |
 | --- | --- |
 | Forecasts, actuals, currency, refunds, and payments | [Budget concepts](user-guide.md#budget-concepts) |
-| Monthly dashboard and annual forecast | [Overview](user-guide.md#overview) |
+| Monthly dashboard | [Overview](user-guide.md#overview) |
 | Upcoming/overdue bills, paid dates, and payment history | [Due dates and payment status](user-guide.md#due-dates-and-payment-status) |
 | Monthly/annual income and expenses, amount history and overrides | [Recurring accounts](user-guide.md#recurring-accounts) |
 | Scheduled ACH actual spending | [ACH recording](user-guide.md#ach-recording) |

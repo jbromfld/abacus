@@ -4,11 +4,9 @@ from datetime import date
 from sqlalchemy import case, func, select
 
 from .annual_income import allocated_income
-from .clock import local_today
 from .models import (
     AmountChange,
     AnnualIncome,
-    MonthStatus,
     Recurring,
     Transaction,
 )
@@ -134,7 +132,7 @@ class ForecastInputs:
 class ActualWindow:
     """Two bounded aggregate reads; no descriptions/provenance loaded for totals."""
 
-    def __init__(self, db, first, last):
+    def __init__(self, db, first, last, inputs=None):
         start = date.fromisoformat(first + "-01")
         finish = date.fromisoformat(shift_month(last, 1) + "-01")
         month = func.date_trunc("month", Transaction.date)
@@ -153,29 +151,22 @@ class ActualWindow:
             key = period.strftime("%Y-%m")
             self.totals[key][category] = int(spending)
             self.counts[key][category] = count
+        from .dues import bill_completion_by_month
+
         self.completed = {
-            row.month
-            for row in db.scalars(
-                select(MonthStatus).where(
-                    MonthStatus.month >= first,
-                    MonthStatus.month <= last,
-                    MonthStatus.complete == True,
-                )
-            )
+            month
+            for month, complete in bill_completion_by_month(
+                db,
+                first,
+                last,
+                schedules=inputs.schedules if inputs else None,
+                changes_by_schedule=inputs.changes_by_schedule if inputs else None,
+            ).items()
+            if complete
         }
-        self.current = local_today().strftime("%Y-%m")
 
     def actual(self, month, category_ids=None):
-        recorded = month in self.counts
-        status = (
-            "partial"
-            if month >= self.current
-            else "complete"
-            if month in self.completed
-            else "partial"
-            if recorded
-            else "missing"
-        )
+        status = "complete" if month in self.completed else "partial"
         totals = self.totals.get(month, {})
         counts = self.counts.get(month, {})
         return dict(
@@ -185,7 +176,6 @@ class ActualWindow:
                 if category_ids is None or key in category_ids
             ),
             status=status,
-            marked_complete=month in self.completed,
             transaction_count=sum(
                 value
                 for key, value in counts.items()

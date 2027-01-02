@@ -119,6 +119,47 @@ def test_month_end_clamps_and_year_boundary(
     assert dues(client)["monthly_upcoming"][0]["due_date"] == expected
 
 
+def test_linked_card_bill_due_next_month_defers_month_completion(
+    client, category_id, clock, db
+):
+    from abacus.dues import bill_completion_by_month
+
+    card = client.post(
+        "/api/accounts", json={"name": "Completion card", "account_type": "credit_card"}
+    ).json()
+    item = bill(
+        client,
+        category_id,
+        name="Completion card bill",
+        start_month="2026-11",
+        payment_tracking_start="2026-11-01",
+        account_id=card["id"],
+    )
+    clock[0] = date(2027, 1, 15)
+    assert not bill_completion_by_month(db, "2026-12", "2026-12")["2026-12"]
+    assert mark(client, item, "2026-12").status_code == 200
+    assert not bill_completion_by_month(db, "2026-12", "2026-12")["2026-12"]
+    assert mark(client, item, "2027-01").status_code == 200
+    assert bill_completion_by_month(db, "2026-12", "2026-12")["2026-12"]
+
+
+def test_annual_bill_still_controls_its_due_month(client, category_id, clock, db):
+    from abacus.dues import bill_completion_by_month
+
+    item = bill(
+        client,
+        category_id,
+        name="December annual bill",
+        frequency="annual",
+        due_month=12,
+        payment_tracking_start="2026-01-01",
+    )
+    clock[0] = date(2027, 1, 15)
+    assert not bill_completion_by_month(db, "2026-12", "2026-12")["2026-12"]
+    assert mark(client, item, "2026").status_code == 200
+    assert bill_completion_by_month(db, "2026-12", "2026-12")["2026-12"]
+
+
 def test_annual_full_amounts_separate_from_monthly_and_far_future(
     client, category_id, clock
 ):
@@ -235,7 +276,12 @@ def test_payment_status_idempotent_early_correctable_and_actuals_unchanged(
         mark(client, item, "2026-11", paid_on="2026-11-05").json()["paid_on"]
         == "2026-11-05"
     )
-    assert client.get("/api/forecast?month=2026-11").json() == baseline
+    after = client.get("/api/forecast?month=2026-11").json()
+    assert after["actual"]["status"] == "complete"
+    assert after["actual"]["expenses"] == baseline["actual"]["expenses"]
+    assert {key: value for key, value in after.items() if key != "actual"} == {
+        key: value for key, value in baseline.items() if key != "actual"
+    }
     assert db.scalar(select(func.count()).select_from(Transaction)) == 0
     assert mark(client, item, "2026-11", False).json()["paid"] is False
     assert mark(client, item, "2026-11", False).status_code == 200

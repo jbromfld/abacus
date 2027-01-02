@@ -8,12 +8,16 @@ export default function ImportReview({
   initial,
   categories,
   currency,
+  accountName = null,
+  linkedBillName = null,
   onClose,
   onChanged,
 }: {
   initial: ImportJob;
   categories: Category[];
   currency: string;
+  accountName?: string | null;
+  linkedBillName?: string | null;
   onClose: () => void;
   onChanged: (update?: ImportUpdate) => void;
 }) {
@@ -25,15 +29,30 @@ export default function ImportReview({
   const [rows, setRows] = useState<ReviewRow[]>(
     initial.rows.map((r, i) => ({ ...r, source_index: i })),
   );
+  const [billAmount, setBillAmount] = useState(
+    initial.bill_amount ?? purchaseRefundTotal(initial.rows),
+  );
+  const [billAmountManual, setBillAmountManual] = useState(
+    initial.bill_amount_manual ?? false,
+  );
   const [page, setPage] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const locked = ['processing', 'committed', 'undone'].includes(job.status);
+  const statusLocked = ['processing', 'committed', 'undone'].includes(
+    job.status,
+  );
+  const locked = statusLocked || Boolean(job.bill_applied_period);
+  const billLocked =
+    job.status === 'processing' ||
+    job.status === 'undone' ||
+    Boolean(job.bill_applied_period);
   const fmt = (n: number) => money(n, currency);
   const update = (j: ImportJob) => {
     setJob(j);
     setPage(0);
     setRows(j.rows.map((r, i) => ({ ...r, source_index: i })));
+    setBillAmount(j.bill_amount ?? purchaseRefundTotal(j.rows));
+    setBillAmountManual(j.bill_amount_manual ?? false);
     onChanged(j);
   };
   const action = async (fn: () => Promise<ImportJob>) => {
@@ -80,9 +99,11 @@ export default function ImportReview({
     };
   }, [job.id, job.status]);
   const patch = (i: number, value: Partial<ReviewRow>) =>
-    setRows((rs) =>
-      rs.map((r, index) => (index === i ? { ...r, ...value } : r)),
-    );
+    setRows((rs) => {
+      const next = rs.map((r, index) => (index === i ? { ...r, ...value } : r));
+      if (!billAmountManual) setBillAmount(purchaseRefundTotal(next));
+      return next;
+    });
   const deleteImport = async () => {
     if (
       !window.confirm(
@@ -102,7 +123,40 @@ export default function ImportReview({
     }
   };
   const saveReview = () =>
-    api<ImportJob>(`/imports/${job.id}/review`, 'PUT', { rows });
+    api<ImportJob>(`/imports/${job.id}/review`, 'PUT', {
+      rows,
+      bill_amount: billAmount,
+      bill_amount_manual: billAmountManual,
+    });
+  const applyBillAmount = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      if (job.status !== 'committed') {
+        update(await saveReview());
+      } else {
+        update(
+          await api<ImportJob>(`/imports/${job.id}/bill-amount`, 'PUT', {
+            amount: billAmount,
+          }),
+        );
+      }
+      const applied = await api<{
+        period: string;
+        amount: number;
+        already_applied?: boolean;
+      }>(`/imports/${job.id}/apply-bill-amount`, 'POST');
+      setJob((current) => ({
+        ...current,
+        bill_applied_period: applied.period,
+      }));
+      onChanged({ id: job.id, status: job.status });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const skipped = rows.filter((r) => r.skip_duplicate).length;
   const selected = rows.filter((r) => r.selected && !r.skip_duplicate);
   const total = selected.reduce(
@@ -117,7 +171,9 @@ export default function ImportReview({
   );
   const dirty =
     JSON.stringify(rows.map(({ source_index: _index, ...row }) => row)) !==
-    JSON.stringify(job.rows);
+      JSON.stringify(job.rows) ||
+    billAmount !== (job.bill_amount ?? purchaseRefundTotal(job.rows)) ||
+    billAmountManual !== Boolean(job.bill_amount_manual);
   const close = () => {
     if (!busy && (!dirty || window.confirm('Discard unsaved review changes?')))
       onClose();
@@ -502,7 +558,69 @@ export default function ImportReview({
             </span>
             <strong>{fmt(total)}</strong>
           </div>
+          {linkedBillName && (
+            <section className="review-bill-total">
+              <div>
+                <label htmlFor="statement-bill-amount">
+                  Statement total for {linkedBillName} ({currency})
+                </label>
+                <p>
+                  Purchases minus refunds across valid review rows. Payments and
+                  fees are excluded.
+                </p>
+                <button
+                  className="text-button"
+                  type="button"
+                  disabled={billLocked || busy || !billAmountManual}
+                  onClick={() => {
+                    setBillAmount(purchaseRefundTotal(rows));
+                    setBillAmountManual(false);
+                  }}
+                >
+                  Reset to calculated total
+                </button>
+              </div>
+              <BillAmountInput
+                value={billAmount}
+                currency={currency}
+                disabled={billLocked || busy}
+                onChange={(amount) => {
+                  setBillAmount(amount);
+                  setBillAmountManual(true);
+                }}
+              />
+            </section>
+          )}
         </>
+      )}
+      {linkedBillName && rows.length === 0 && (
+        <section className="review-bill-total">
+          <div>
+            <label htmlFor="statement-bill-amount">
+              Statement total for {linkedBillName} ({currency})
+            </label>
+            <p>
+              No valid purchase or refund rows are available. Enter the
+              statement total manually to use it for the linked bill.
+            </p>
+          </div>
+          <BillAmountInput
+            value={billAmount}
+            currency={currency}
+            disabled={billLocked || busy}
+            onChange={(amount) => {
+              setBillAmount(amount);
+              setBillAmountManual(true);
+            }}
+          />
+        </section>
+      )}
+      {accountName && !linkedBillName && job.status !== 'undone' && (
+        <p className="notice" role="status">
+          {accountName} has no recurring bill linked yet. You can import this
+          statement now; link its monthly payable in Recurring accounts to
+          enable applying the statement total to Upcoming monthly bills.
+        </p>
       )}
       {job.status === 'committed' && job.commit_summary && (
         <p className="notice" role="status">
@@ -559,14 +677,16 @@ export default function ImportReview({
             </button>
             <button
               disabled={
-                locked ||
+                statusLocked ||
                 busy ||
                 !rows.some((r) => r.selected || r.skip_duplicate)
               }
               onClick={() =>
                 void action(async () => {
-                  const validated = await saveReview();
-                  update(validated);
+                  if (!job.bill_applied_period) {
+                    const validated = await saveReview();
+                    update(validated);
+                  }
                   return api(`/imports/${job.id}/commit`, 'POST');
                 })
               }
@@ -578,8 +698,75 @@ export default function ImportReview({
             </button>
           </>
         )}
+        {linkedBillName && job.status !== 'undone' && (
+          <button
+            className="secondary"
+            disabled={
+              busy ||
+              job.status === 'processing' ||
+              Boolean(job.bill_applied_period) ||
+              billAmount <= 0
+            }
+            onClick={() => void applyBillAmount()}
+          >
+            Apply to next unpaid {linkedBillName} bill
+          </button>
+        )}
+        {linkedBillName && job.bill_applied_period && (
+          <p className="notice" role="status">
+            Statement amount applied to {linkedBillName} for{' '}
+            {job.bill_applied_period}.
+          </p>
+        )}
       </div>
     </Modal>
+  );
+}
+function purchaseRefundTotal(rows: ReviewRow[]) {
+  return rows.reduce((sum, row) => {
+    if (row.errors?.length) return sum;
+    if (row.kind === 'purchase') return sum + row.amount;
+    if (row.kind === 'refund') return sum - row.amount;
+    return sum;
+  }, 0);
+}
+
+function BillAmountInput({
+  value,
+  currency,
+  disabled,
+  onChange,
+}: {
+  value: number;
+  currency: string;
+  disabled: boolean;
+  onChange: (amount: number) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(inputAmount(value, currency));
+  useEffect(() => {
+    if (document.activeElement !== ref.current)
+      setText(inputAmount(value, currency));
+  }, [value, currency]);
+  return (
+    <input
+      ref={ref}
+      id="statement-bill-amount"
+      aria-label="Statement total for linked bill"
+      type="number"
+      step={digits(currency) === 0 ? '1' : '0.01'}
+      min="0"
+      value={text}
+      disabled={disabled}
+      onChange={(event) => {
+        setText(event.target.value);
+        try {
+          onChange(minor(event.target.value, currency));
+        } catch {
+          onChange(0);
+        }
+      }}
+    />
   );
 }
 function ReviewAmount({

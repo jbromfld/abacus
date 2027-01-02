@@ -13,7 +13,7 @@ All seven findings from the pre-merge review are addressed:
 | Private chat leaking into Brave queries | Web defaults off. Only a separate public topic can form queries; preview and explicit approval are required. Chat/history never supply queries. Tests cover debt, formatted identity numbers, absent/tampered confirmation, and approved public topics. |
 | Failed PDF retry overwriting review edits | Extraction builds candidates outside the database transaction. Failure preserves saved review rows; replacement requires explicit consent. Generation tokens prevent stale workers from overwriting newer attempts. The DB connection is released during model calls. |
 | Old totals under a newly selected month | Workspace reads are cancellable and keyed by month. Mismatched forecasts are hidden immediately and stay hidden after failures. Metadata is reused across month changes. Hook and rendered-App tests cover failure and late-response cases. |
-| Repeated full-table trend reads | Request-scoped forecast inputs plus SQL actual aggregates reduce the 12-month trend query from 517 SQL statements to six, independent of category/month loops. Historical alone fetches trends. Savings/advisor calculations reuse forecast inputs; annual summary uses a bulk endpoint. |
+| Repeated full-table trend reads | Request-scoped forecast inputs plus SQL actual aggregates reduce the 12-month trend query from 517 SQL statements to six, independent of category/month loops. Historical alone fetches trends. Savings/advisor calculations reuse forecast inputs. |
 | Out-of-range transaction dates | Manual, CSV, and model-review validation use the shared 1900–9998 date bounds, with boundary tests. |
 | Inconsistent application calendar | ACH, completeness, dues, reserves, category means, and advisor context share the `APP_TIMEZONE` clock. Tests deliberately cross UTC/local month and year boundaries. |
 | Excessive breakdown date ranges | Both actual and forecast breakdowns reject more than 120 calendar months before loading financial data. Supported ranges reuse bulk inputs. |
@@ -21,7 +21,7 @@ All seven findings from the pre-merge review are addressed:
 Smaller improvements are included:
 
 - Ruff/Prettier formatting and lint checks across Python, TSX, and CSS; extracted
-  App, FormEditor, ImportReview, YearSummary, HistoricalSpending, and workspace reads.
+  App, FormEditor, ImportReview, HistoricalSpending, and workspace reads.
 - Removed obsolete savings/ledger styles and unused monthly-missing response fields.
   Retained the documented future `predict_unknown` hook; local-model transport
   imports now point directly to their owning module.

@@ -14,6 +14,11 @@ export type SpendingComparison = {
     actual_spending_minor: number | null;
     room_after_recorded_spending_minor: number | null;
   }[];
+  credit_card_coverage?: {
+    account_id: string;
+    name: string;
+    imported: boolean;
+  }[];
 };
 type SpendingChange = {
   name: string;
@@ -25,10 +30,12 @@ type SpendingChange = {
 export default function AdvisorComparison({
   comparison,
   currency,
+  projectedCards = [],
   periodDescription = 'Latest two finished months through the selected month.',
 }: {
   comparison: SpendingComparison;
   currency: string;
+  projectedCards?: { name: string; projected: number; actual: number | null }[];
   periodDescription?: string;
 }) {
   const fmt = (value: number | null) =>
@@ -76,20 +83,102 @@ export default function AdvisorComparison({
         <div className="advisor-context">
           <p>
             {periodDescription} Purchases and fees minus refunds, grouped by
-            transaction date. Card payments and transfers are excluded.
+            transaction date. Card payments and transfers are excluded. Month
+            completion reflects tracked bills due that month and linked card
+            bills due the following month; imports do not establish completion.
+            Incomplete imports can understate spending.
           </p>
           {(comparison.previous_status !== 'complete' ||
             comparison.current_status !== 'complete') && (
             <p className="notice" role="status">
               {monthLabel(comparison.previous_month)}:{' '}
               {comparison.previous_status}. {monthLabel(comparison.month)}:{' '}
-              {comparison.current_status}. Incomplete imports can understate
-              spending; missing months are unknown.
+              {comparison.current_status}. A month stays partial while tracked
+              bills due that month or linked card bills due the next month are
+              unpaid.
+            </p>
+          )}
+          {comparison.credit_card_coverage?.some((card) => !card.imported) && (
+            <p className="notice" role="status">
+              Current month totals and changes are unavailable for cards without
+              an imported statement. Import each card’s statement to compare its
+              actual spending with the estimate.
             </p>
           )}
           {rows(
             [comparison.totals, ...comparison.accounts],
             'By bank or card account',
+          )}
+          {projectedCards.length > 0 && (
+            <section
+              className="card-bill-comparison"
+              aria-label="Credit card bill actual versus estimate"
+            >
+              <h3>Credit card bills: actual vs estimate</h3>
+              <p>
+                Recorded card purchases and fees compared with each linked bill
+                estimate for {monthLabel(comparison.month, true)}.
+              </p>
+              <div
+                className="table-scroll"
+                tabIndex={0}
+                role="region"
+                aria-label="Credit card actual spending versus projected bill"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Credit card</th>
+                      <th>Estimate</th>
+                      <th>Actual charges</th>
+                      <th>Over estimate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {projectedCards.map((card) => {
+                      const over =
+                        card.actual === null
+                          ? null
+                          : card.actual - card.projected;
+                      return (
+                        <tr
+                          key={card.name}
+                          className={
+                            over !== null && over > 0
+                              ? 'over-budget'
+                              : undefined
+                          }
+                        >
+                          <th>{card.name}</th>
+                          <td>{fmt(card.projected)}</td>
+                          <td>
+                            {card.actual === null
+                              ? 'Not imported'
+                              : fmt(card.actual)}
+                          </td>
+                          <td>
+                            {over === null
+                              ? 'Not imported'
+                              : over > 0
+                                ? `${fmt(over)} over`
+                                : over < 0
+                                  ? `${fmt(-over)} under`
+                                  : 'On estimate'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {projectedCards.some(
+                (card) => card.actual !== null && card.actual > card.projected,
+              ) && (
+                <p className="notice danger" role="status">
+                  One or more cards are over their estimated bill amount.
+                </p>
+              )}
+            </section>
           )}
           <details>
             <summary>Category changes</summary>
@@ -97,7 +186,9 @@ export default function AdvisorComparison({
           </details>
           <p>
             These are recorded charges and debits, not forecast allowances,
-            statement balances, or proof of why spending changed.
+            statement balances, or proof of why spending changed. Partial status
+            means a tracked bill due that month or a linked card bill due the
+            following month is unpaid.
           </p>
         </div>
       </section>
@@ -141,9 +232,10 @@ export default function AdvisorComparison({
             </div>
             <p>
               Uses actual charges and debits instead of forecast expense
-              allowances. Income is your plan, not verified deposits. Incomplete
-              spending can overstate room; this is not a bank balance or an
-              achieved savings increase.
+              allowances. Income is your plan, not verified deposits. Month
+              status reflects tracked bill payments, not transaction import
+              coverage. This is not a bank balance or an achieved savings
+              increase.
             </p>
           </div>
         </section>

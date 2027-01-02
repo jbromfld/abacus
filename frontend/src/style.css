@@ -523,75 +523,6 @@ main {
 .mini-purchase small {
   margin-top: 4px;
 }
-.year-panel .section-head {
-  padding-bottom: 12px;
-}
-.legend {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #8c9686;
-  font-size: 10px;
-}
-.legend i {
-  width: 7px;
-  height: 7px;
-  background: #8aa781;
-  border-radius: 2px;
-}
-.legend .sand {
-  background: #d4c29a;
-  margin-left: 10px;
-}
-.year-chart {
-  height: 158px;
-  display: flex;
-  gap: 10px;
-  align-items: stretch;
-  padding: 7px 26px 18px;
-}
-.year-month {
-  padding: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 10px;
-  background: none;
-  border-radius: 3px;
-  color: #8e9787;
-  font-size: 10px;
-  min-width: 0;
-}
-.year-month:hover {
-  background: #f3f5ef;
-  color: #517440;
-}
-.bars {
-  height: 100px;
-  width: 100%;
-  display: flex;
-  gap: 4px;
-  align-items: flex-end;
-  justify-content: center;
-  border-bottom: 1px solid #e5eadf;
-}
-.bars i {
-  background: #98b28b;
-  width: 13px;
-  max-width: 35%;
-  border-radius: 3px 3px 0 0;
-  min-height: 2px;
-}
-.bars i + i {
-  background: #d8c6a2;
-}
-.year-month.over .bars i + i {
-  background: #c98f7e;
-}
-.year-panel details {
-  padding: 0 25px 20px;
-}
 footer {
   margin: 25px 0 0;
   padding: 22px 0 26px;
@@ -831,6 +762,23 @@ td small {
 .transaction-toolbar > input,
 .transaction-search-controls > input {
   max-width: 290px;
+  font-size: 12px;
+}
+.transaction-date-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0 25px 18px;
+}
+.transaction-date-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 185px;
+  font-size: 10px;
+}
+.transaction-date-controls input {
   font-size: 12px;
 }
 .transaction-search-controls {
@@ -1188,6 +1136,29 @@ form > .muted {
 .review-total strong {
   font-size: 18px;
 }
+.review-bill-total {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, 170px);
+  gap: 12px;
+  align-items: end;
+  padding: 16px 20px;
+  border-top: 1px solid #dce5d1;
+  background: #f7f9f3;
+}
+.review-bill-total label {
+  display: grid;
+  gap: 5px;
+  font-size: 11px;
+}
+.review-bill-total p {
+  margin: 5px 0 0;
+  color: #65705d;
+  font-size: 10px;
+}
+.review-bill-total .text-button {
+  justify-self: start;
+  padding: 2px 0;
+}
 .unchecked {
   opacity: 0.55;
 }
@@ -1241,12 +1212,6 @@ form > .muted {
   }
   .overview-grid {
     grid-template-columns: 1.7fr 1fr;
-  }
-  .year-chart {
-    height: 180px;
-  }
-  .bars {
-    height: 120px;
   }
 }
 @media (max-width: 1200px) {
@@ -1354,13 +1319,17 @@ form > .muted {
     padding-right: 20px;
     padding-left: 20px;
   }
+  .transaction-date-controls {
+    align-items: flex-start;
+    padding: 0 20px 18px;
+  }
+  .transaction-date-controls label {
+    flex: 1;
+    min-width: 130px;
+    max-width: none;
+  }
   .purchase-grid {
     grid-template-columns: 1fr;
-  }
-  .year-chart {
-    gap: 4px;
-    padding-left: 15px;
-    padding-right: 15px;
   }
   .section-head {
     flex-wrap: wrap;
@@ -1501,30 +1470,6 @@ form > .muted {
     padding: 12px 20px;
     font-size: 9px;
   }
-  .year-panel .section-head {
-    gap: 15px;
-  }
-  .legend {
-    font-size: 9px;
-  }
-  .year-month {
-    font-size: 8px;
-    gap: 8px;
-  }
-  .year-chart {
-    height: 142px;
-    padding: 7px 15px 17px;
-  }
-  .bars {
-    height: 90px;
-    gap: 2px;
-  }
-  .bars i {
-    width: 7px;
-  }
-  .year-panel details {
-    padding: 0 20px 18px;
-  }
   .notice {
     font-size: 11px;
     flex-wrap: wrap;
@@ -1625,9 +1570,6 @@ form > .muted {
   }
   .review-toolbar .secondary {
     font-size: 11px;
-  }
-  .year-panel {
-    margin-bottom: 12px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1990,6 +1932,16 @@ form > .muted {
   color: #89967b;
   margin-top: 6px;
 }
+.entry-search {
+  display: grid;
+  gap: 6px;
+  padding: 0 25px 18px;
+  color: #81916f;
+  font-size: 11px;
+}
+.entry-search input {
+  width: 100%;
+}
 .breakdown-loading {
   display: flex;
   justify-content: center;
@@ -2101,6 +2053,17 @@ form > .muted {
   font-size: 9px;
   margin-top: 4px;
 }
+.account-bill-link {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  color: #65705d;
+  font-size: 10px;
+}
+.account-bill-link select {
+  max-width: 260px;
+  padding: 6px 8px;
+}
 @media (max-width: 600px) {
   .card-alert-row {
     align-items: flex-start;
@@ -2123,8 +2086,15 @@ form > .muted {
   }
 }
 .actual-month-toggle {
-  margin-top: 10px;
   font-size: 10px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.actual-stat-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .breakdown-heading-controls {
   display: flex;
@@ -2266,7 +2236,6 @@ dialog:has(.batch-table) {
   margin-top: 6px;
 }
 
-.breakdown-month-nav,
 .history-controls {
   display: flex;
   align-items: center;
@@ -2274,9 +2243,8 @@ dialog:has(.batch-table) {
   gap: 18px;
   padding: 0 25px 22px;
 }
-.breakdown-month-nav > span {
-  font-size: 11px;
-  color: #859477;
+.history-controls {
+  align-items: flex-end;
 }
 .month-stepper {
   display: flex;
@@ -2284,35 +2252,26 @@ dialog:has(.batch-table) {
   gap: 8px;
 }
 .month-stepper label {
+  display: flex;
+  flex-direction: column;
   gap: 5px;
+  color: #829078;
   font-size: 10px;
-  color: #7c8e6d;
 }
 .month-stepper input {
+  min-width: 145px;
   font-size: 12px;
-  padding: 8px 10px;
-}
-.month-stepper .icon {
-  flex-shrink: 0;
-}
-.history-controls {
-  align-items: flex-end;
 }
 .history-controls > .secondary {
   margin-bottom: 2px;
 }
 @media (max-width: 600px) {
-  .breakdown-month-nav,
   .history-controls {
     padding: 0 20px 18px;
     gap: 10px;
   }
-  .breakdown-month-nav > span {
-    font-size: 10px;
-  }
-  .month-stepper input {
-    min-width: 0;
-    width: 150px;
+  .month-stepper {
+    max-width: 100%;
   }
 }
 .form-grid > .checkbox {
@@ -3551,20 +3510,13 @@ dialog:has(.batch-table) {
   margin: 0.3rem 0 0;
   font-weight: 600;
 }
-.planning-overview > summary {
-  padding: 20px 25px;
-  color: inherit;
-  font-size: 13px;
-  font-weight: 600;
-}
-.planning-overview[open] > summary {
-  margin-bottom: 0;
+.planning-overview > .section-head {
+  padding: 20px 25px 0;
 }
 .planning-overview-content {
   display: grid;
   gap: 18px;
   padding: 20px 25px 24px;
-  border-top: 1px solid var(--border);
 }
 .planning-overview-content > .section-head {
   padding: 0;
@@ -3607,13 +3559,36 @@ dialog:has(.batch-table) {
   padding: 0;
 }
 @media (max-width: 600px) {
-  .planning-overview > summary {
-    padding: 18px 16px;
+  .planning-overview > .section-head {
+    padding: 18px 16px 0;
   }
   .planning-overview-content {
     padding: 18px 16px;
     gap: 16px;
   }
+}
+.card-bill-comparison {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.card-bill-comparison h3 {
+  margin: 0 0 5px;
+  font-size: 14px;
+}
+.card-bill-comparison > p {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+.card-bill-comparison .over-budget th,
+.card-bill-comparison .over-budget td:last-child {
+  color: var(--expense-alert);
+  font-weight: 700;
+}
+.card-bill-comparison .notice {
+  margin: 12px 0 0;
 }
 @media (max-width: 650px) {
   .annual-funding-values {

@@ -17,7 +17,7 @@ vi.mock('./api', async (importOriginal) => ({
 vi.mock('./UpcomingBills', () => ({ default: () => null }));
 
 vi.mock('./ExpenseBreakdown', () => ({ default: () => null }));
-it('never displays November totals under December after its request fails, and skips hidden trend reads', async () => {
+it('shows current overview totals without a month picker and skips hidden trend reads', async () => {
   vi.mocked(api).mockImplementation(async (path) => {
     if (path === '/savings')
       return { amount: null, month: '2026-11', floor: 0 };
@@ -31,8 +31,6 @@ it('never displays November totals under December after its request fails, and s
         reserve_checkpoint_day: 1,
       };
     if (path === '/categories') return [{ id: 'other', name: 'Other' }];
-    if (path === '/forecast?month=2026-12')
-      throw new Error('Synthetic December failure');
     if (path.startsWith('/forecast?'))
       return {
         month: new URLSearchParams(path.split('?')[1]).get('month'),
@@ -43,8 +41,7 @@ it('never displays November totals under December after its request fails, and s
         lines: [],
         actual: {
           expenses: 0,
-          status: 'missing',
-          marked_complete: false,
+          status: 'complete',
           transaction_count: 0,
         },
         actual_deficit: false,
@@ -71,36 +68,9 @@ it('never displays November totals under December after its request fails, and s
   expect(vi.mocked(api).mock.calls.some(([p]) => p.startsWith('/trends'))).toBe(
     false,
   );
-  fireEvent.change(screen.getByLabelText('Selected month', { exact: true }), {
-    target: { value: '2026-12' },
-  });
   expect(
-    await screen.findByText('Synthetic December failure'),
-  ).toBeInTheDocument();
-  expect(screen.queryByText('$1,050.00')).not.toBeInTheDocument();
-  expect(
-    screen.queryByText(/Forecast expenses exceed income/),
+    screen.queryByLabelText('Selected month', { exact: true }),
   ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
-  expect(screen.getByLabelText('Selected month', { exact: true })).toHaveValue(
-    '2026-11',
-  );
-  expect(await screen.findByText('$1,050.00')).toBeInTheDocument();
-  expect(
-    screen.queryByText('Synthetic December failure'),
-  ).not.toBeInTheDocument();
-  const previousReads = vi
-    .mocked(api)
-    .mock.calls.filter(([path]) => path === '/forecast?month=2026-11').length;
-  fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
-  await waitFor(() =>
-    expect(
-      vi
-        .mocked(api)
-        .mock.calls.filter(([path]) => path === '/forecast?month=2026-11')
-        .length,
-    ).toBeGreaterThan(previousReads),
-  );
 });
 
 it('keeps advisor messages, drafts and in-flight replies mounted while saving a recurring bill refreshes the workspace', async () => {
@@ -116,8 +86,7 @@ it('keeps advisor messages, drafts and in-flight replies mounted while saving a 
     lines: [],
     actual: {
       expenses: 0,
-      status: 'missing',
-      marked_complete: false,
+      status: 'complete',
       transaction_count: 0,
     },
     actual_deficit: false,
@@ -260,8 +229,7 @@ it('keeps transactions mounted through minute timers and manual refreshes while 
     lines: [],
     actual: {
       expenses: 1000,
-      status: 'partial',
-      marked_complete: false,
+      status: 'complete',
       transaction_count: 1,
     },
     actual_deficit: false,

@@ -231,8 +231,8 @@ def test_chat_snapshot_is_fresh_aggregated_and_read_only(
     assert response.status_code == 200, response.text
     context = response.json()["context"]
     assert context["recent_actuals"][-1]["total_spending_minor"] == 12300
-    assert context["recent_actuals"][-2]["status"] == "missing"
-    assert context["recent_actuals"][-2]["total_spending_minor"] is None
+    assert context["recent_actuals"][-2]["status"] == "complete"
+    assert context["recent_actuals"][-2]["total_spending_minor"] == 0
     sent = json.dumps(captured)
     assert "PRIVATE RAW CARD DESCRIPTION" not in sent and account_id not in sent
     assert captured[0][-1]["content"] == "Should I buy it?"

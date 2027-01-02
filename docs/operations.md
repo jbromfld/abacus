@@ -115,7 +115,7 @@ fallback to the writable login.
 The account has `CONNECT`, schema `USAGE`, and `SELECT` only on `settings`,
 `categories`, `recurring`, `amount_changes`, `bill_payments`, `annual_income`,
 `plans`, `plan_categories`, `payee_groups`, `payee_rules`, `purchases`,
-`transactions`, `month_status`, and `bill_estimates`. For named account comparisons it also has
+`transactions`, `recurring_debits`, and `bill_estimates`. For named account comparisons it also has
 column-level `SELECT` on `accounts.id` and `accounts.name` only; account import
 mappings and monitoring configuration remain inaccessible. It cannot inherit or
 switch to other roles,
@@ -319,6 +319,10 @@ bills and their history, account/category data, savings and annual income. New
 Planning goals are stored separately and survive subsequent updater runs. Advisor
 setup adds SELECT-only grants for the two new planning tables. Rebuild and restart
 after upgrading; no manual reset or data import is needed.
+
+Migration 0023 replaces manual month markers with tracked bill-payment status.
+After applying it, rerun `scripts/setup_advisor.py` so the read-only advisor
+allowlist drops `month_status` and adds `recurring_debits`.
 
 ## Backup and restore
 

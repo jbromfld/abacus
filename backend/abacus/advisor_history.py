@@ -8,13 +8,13 @@ from sqlalchemy import case, func, select
 from .budget import ActualWindow, shift_month
 from .category_planning import average
 from .classification import approved_payee_names, exact_payee, normalize_payee
-from .models import Account, Category, Transaction
+from .models import Account, Category, StatementImport, Transaction
 
 MAX_PAYEES = 20
 
 
 def spending_history(db, selected_month, today, categories):
-    """Compare finished calendar months; preserve missing/incomplete-data evidence."""
+    """Compare finished calendar months and report tracked bill status."""
     current = today.strftime("%Y-%m")
     end = min(selected_month, shift_month(current, -1))
     first = max("1900-01", shift_month(end, -11))
@@ -28,10 +28,7 @@ def spending_history(db, selected_month, today, categories):
     names = {category.id: category.name for category in categories}
 
     def series(totals):
-        return [
-            None if statuses[month] == "missing" else totals.get(month, 0)
-            for month in months
-        ]
+        return [totals.get(month, 0) for month in months]
 
     def comparisons(values):
         result = []
@@ -39,7 +36,6 @@ def spending_history(db, selected_month, today, categories):
             if len(months) < count:
                 continue
             amounts = values[-count:]
-            available = all(value is not None for value in amounts)
             result.append(
                 {
                     "months": count,
@@ -47,12 +43,9 @@ def spending_history(db, selected_month, today, categories):
                     "to_month": end,
                     "first_month_minor": amounts[0],
                     "last_month_minor": amounts[-1],
-                    "change_minor": amounts[-1] - amounts[0] if available else None,
+                    "change_minor": amounts[-1] - amounts[0],
                     "partial_month_count": sum(
                         statuses[month] == "partial" for month in months[-count:]
-                    ),
-                    "missing_month_count": sum(
-                        statuses[month] == "missing" for month in months[-count:]
                     ),
                 }
             )
@@ -70,8 +63,8 @@ def spending_history(db, selected_month, today, categories):
             {
                 "category": names[category_id],
                 "monthly_net_minor": values,
-                "average_minor": average([v for v in values if v is not None]),
-                "sample_count": sum(v is not None for v in values),
+                "average_minor": average(values),
+                "sample_count": len(values),
                 "comparisons": comparisons(values),
             }
         )
@@ -116,8 +109,8 @@ def spending_history(db, selected_month, today, categories):
                 "payee": payee,
                 "category": names.get(category_id, "Uncategorized"),
                 "monthly_net_minor": values,
-                "average_minor": average([v for v in values if v is not None]),
-                "sample_count": sum(v is not None for v in values),
+                "average_minor": average(values),
+                "sample_count": len(values),
                 "comparisons": comparisons(values),
             }
         )
@@ -140,7 +133,7 @@ def spending_history(db, selected_month, today, categories):
         "start_month": first,
         "end_month": end,
         "months": [{"month": month, "status": statuses[month]} for month in months],
-        "basis": "Recorded net spending by transaction date. Refunds reduce spending; card payments and transfers are excluded. Changes compare the first and last month in each 2- or 3-month window, not sums. Current/future months are excluded. Missing months are unknown, and partial months can understate spending.",
+        "basis": "Recorded net spending by transaction date. Refunds reduce spending; card payments and transfers are excluded. Changes compare the first and last month in each 2- or 3-month window, not sums. Current/future months are excluded. Month status is complete when tracked bill occurrences due in that month and linked credit card bills due the following month are paid; otherwise it is partial. This status does not indicate transaction import coverage.",
         "categories": category_rows,
         "payees": payee_rows[:MAX_PAYEES],
         "payee_limit": MAX_PAYEES,
@@ -175,13 +168,13 @@ def spending_comparison(db, history):
         totals[name][month.strftime("%Y-%m")] = int(amount)
 
     def change(name, values):
-        before = None if statuses[previous] == "missing" else values.get(previous, 0)
-        after = None if statuses[current] == "missing" else values.get(current, 0)
+        before = values.get(previous, 0)
+        after = values.get(current, 0)
         return {
             "name": name,
             "previous_minor": before,
             "current_minor": after,
-            "change_minor": None if before is None or after is None else after - before,
+            "change_minor": after - before,
         }
 
     accounts = [change(name, values) for name, values in totals.items()]
@@ -207,7 +200,7 @@ def spending_comparison(db, history):
         "month": current,
         "previous_status": statuses[previous],
         "current_status": statuses[current],
-        "basis": "Recorded purchases and fees minus refunds, by transaction date. Payments and transfers excluded. Latest two finished months ending no later than the selected month; partial months may understate spending. Forecast edits are not spending changes. Account totals are not statement balances or card repayments.",
+        "basis": "Recorded purchases and fees minus refunds, by transaction date. Payments and transfers excluded. Latest two finished months ending no later than the selected month. Month status reflects unpaid tracked bill occurrences, not transaction import coverage. Forecast edits are not spending changes. Account totals are not statement balances or card repayments.",
         "totals": total,
         "accounts": accounts,
         "categories": categories,
@@ -215,11 +208,19 @@ def spending_comparison(db, history):
 
 
 def latest_spending_comparison(db, today):
-    """Overview needs two aggregate months, without loading merchant descriptions."""
+    """Overview uses the latest two complete months from a 12-month window."""
     end = shift_month(today.strftime("%Y-%m"), -1)
-    start = shift_month(end, -1)
+    start = shift_month(end, -11)
     actuals = ActualWindow(db, start, end)
-    months = [start, end]
+    months = []
+    month = start
+    while month <= end:
+        if month in actuals.completed:
+            months.append(month)
+        month = shift_month(month, 1)
+    months = months[-2:]
+    if len(months) < 2:
+        return None
     statuses = {month: actuals.actual(month)["status"] for month in months}
     categories = db.scalars(select(Category).order_by(Category.name)).all()
     history = {
@@ -228,13 +229,51 @@ def latest_spending_comparison(db, today):
             {
                 "category": category.name,
                 "monthly_net_minor": [
-                    None
-                    if statuses[month] == "missing"
-                    else actuals.totals.get(month, {}).get(category.id, 0)
+                    actuals.totals.get(month, {}).get(category.id, 0)
                     for month in months
                 ],
             }
             for category in categories
         ],
     }
-    return spending_comparison(db, history)
+    comparison = spending_comparison(db, history)
+    if comparison is None:
+        return None
+    imported_accounts = set(
+        db.scalars(
+            select(StatementImport.account_id)
+            .where(
+                StatementImport.period == comparison["month"],
+                StatementImport.status == "committed",
+            )
+            .distinct()
+        ).all()
+    )
+    comparison["credit_card_coverage"] = [
+        {
+            "account_id": account.id,
+            "name": account.name,
+            "imported": account.id in imported_accounts,
+        }
+        for account in db.scalars(
+            select(Account)
+            .where(Account.account_type == "credit_card")
+            .order_by(Account.name)
+        )
+    ]
+    uncovered_cards = {
+        card["name"]
+        for card in comparison["credit_card_coverage"]
+        if not card["imported"]
+    }
+    for row in comparison["accounts"]:
+        if row["name"] in uncovered_cards:
+            row["current_minor"] = None
+            row["change_minor"] = None
+    if uncovered_cards:
+        comparison["totals"]["current_minor"] = None
+        comparison["totals"]["change_minor"] = None
+        for row in comparison["categories"]:
+            row["current_minor"] = None
+            row["change_minor"] = None
+    return comparison

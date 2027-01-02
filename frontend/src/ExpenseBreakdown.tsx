@@ -15,10 +15,8 @@ import {
   ChevronRight,
   ArrowLeft,
   LoaderCircle,
-  Minus,
-  Plus,
 } from 'lucide-react';
-import { api, money, monthLabel, shiftMonth } from './api';
+import { api, money, monthLabel } from './api';
 
 type Entry = {
   id: string;
@@ -79,7 +77,6 @@ export default function ExpenseBreakdown({
   actualMonth,
   currentActual,
   onCurrentActualChange,
-  onMonthChange,
   currency,
   revision,
   view = 'breakdown',
@@ -91,7 +88,6 @@ export default function ExpenseBreakdown({
   actualMonth: string;
   currentActual: boolean;
   onCurrentActualChange: (checked: boolean) => void;
-  onMonthChange: (month: string, basis: 'actual' | 'forecast') => void;
   currency: string;
   revision: number;
   onShowBreakdown?: () => void;
@@ -108,8 +104,7 @@ export default function ExpenseBreakdown({
   const [error, setError] = useState('');
   const [focus, setFocus] = useState<string | null | undefined>(undefined);
   const [limit, setLimit] = useState(50);
-  const [monthDraft, setMonthDraft] = useState(actualMonth);
-  const [monthError, setMonthError] = useState('');
+  const [entrySearch, setEntrySearch] = useState('');
   useEffect(() => {
     setStart(rangeMonth + '-01');
     setEnd(lastDay(rangeMonth));
@@ -159,11 +154,27 @@ export default function ExpenseBreakdown({
   const fmt = (n: number) => money(n, currency);
   const selected = data?.categories.find((c) => c.category_id === focus);
   const summary = focus === undefined ? data : selected;
-  const entries =
+  const entriesInScope =
     data?.entries.filter(
       (entry) => focus === undefined || entry.category_id === focus,
     ) ?? [];
-  const total = focus === undefined ? (data?.net ?? 0) : (selected?.net ?? 0);
+  const normalizedSearch = entrySearch.trim().toLocaleLowerCase();
+  const entries = normalizedSearch
+    ? entriesInScope.filter((entry) =>
+        [
+          entry.description,
+          entry.category_name,
+          entry.account_name ?? '',
+          entry.kind.replaceAll('_', ' '),
+          entry.date ?? entry.month,
+          String(entry.amount),
+          fmt(entry.amount),
+        ]
+          .join(' ')
+          .toLocaleLowerCase()
+          .includes(normalizedSearch),
+      )
+    : entriesInScope;
   const selectCategory = (id: string | null) => {
     setFocus(id);
     setLimit(50);
@@ -175,40 +186,6 @@ export default function ExpenseBreakdown({
       setEnd(lastDay(end.slice(0, 7) || month));
     }
     setBasis(value);
-  };
-  const navigationMonth = start.slice(0, 7) || rangeMonth;
-  const goMonth = (value: string) => {
-    setMonthDraft(value);
-    setMonthError('');
-    setStart(value + '-01');
-    setEnd(lastDay(value));
-    setFocus(undefined);
-    onMonthChange(value, basis);
-  };
-  useEffect(() => {
-    setMonthDraft(navigationMonth);
-    setMonthError('');
-  }, [navigationMonth]);
-  const validMonth = (value: string) =>
-    /^\d{4}-(0[1-9]|1[0-2])$/.test(value) &&
-    value >= '1900-01' &&
-    value <= '9998-12';
-  const applyMonth = () => {
-    if (!validMonth(monthDraft)) {
-      setMonthError(
-        'Enter a month from 1900-01 through 9998-12 using YYYY-MM.',
-      );
-      return;
-    }
-    setMonthError('');
-    if (monthDraft !== navigationMonth) goMonth(monthDraft);
-  };
-  const stepMonth = (offset: number) => {
-    const next = shiftMonth(
-      validMonth(monthDraft) ? monthDraft : navigationMonth,
-      offset,
-    );
-    if (validMonth(next)) goMonth(next);
   };
   return (
     <section className="panel expense-breakdown" id="expense-breakdown">
@@ -253,72 +230,6 @@ export default function ExpenseBreakdown({
           </label>
         </div>
       </div>
-      <div className="breakdown-month-nav">
-        <div
-          className="month-stepper"
-          role="group"
-          aria-label="Expense breakdown month"
-        >
-          <button
-            className="icon"
-            aria-label="Previous breakdown month"
-            disabled={navigationMonth <= '1900-01'}
-            onClick={() => stepMonth(-1)}
-          >
-            <Minus size={17} />
-          </button>
-          <label>
-            <span className="sr-only">Breakdown month</span>
-            <input
-              type="text"
-              aria-label="Breakdown month"
-              placeholder="YYYY-MM"
-              maxLength={7}
-              autoComplete="off"
-              spellCheck={false}
-              value={monthDraft}
-              aria-invalid={!!monthError}
-              aria-describedby={
-                monthError
-                  ? 'breakdown-month-format breakdown-month-error'
-                  : 'breakdown-month-format'
-              }
-              onChange={(e) => setMonthDraft(e.target.value)}
-              onBlur={applyMonth}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  applyMonth();
-                }
-                if (e.key === 'Escape') {
-                  setMonthDraft(navigationMonth);
-                  setMonthError('');
-                }
-              }}
-            />
-            <small id="breakdown-month-format">
-              YYYY-MM · Enter or leave the field to apply
-            </small>
-          </label>
-          <button
-            className="icon"
-            aria-label="Next breakdown month"
-            disabled={navigationMonth >= '9998-12'}
-            onClick={() => stepMonth(1)}
-          >
-            <Plus size={17} />
-          </button>
-        </div>
-        <span>
-          Type a month, use ± to step through full months, or choose a custom
-          range below.
-        </span>
-      </div>
-      {monthError && (
-        <p className="notice danger" id="breakdown-month-error" role="alert">
-          {monthError}
-        </p>
-      )}
       <div className="breakdown-controls">
         <CalendarRange size={18} />
         <label>
@@ -571,7 +482,15 @@ export default function ExpenseBreakdown({
                       </h3>
                       <p>
                         {shortDate(data.start)} – {shortDate(data.end)} ·{' '}
-                        {entries.length} entries · {fmt(total)} net
+                        {entries.length} matching{' '}
+                        {entries.length === 1 ? 'entry' : 'entries'} ·{' '}
+                        {fmt(
+                          entries.reduce(
+                            (sum, entry) => sum + entry.signed_amount,
+                            0,
+                          ),
+                        )}{' '}
+                        net
                       </p>
                     </div>
                     {focus !== undefined && (
@@ -588,6 +507,26 @@ export default function ExpenseBreakdown({
                       </button>
                     )}
                   </div>
+                  <label className="entry-search">
+                    <span>Search entries</span>
+                    <input
+                      type="search"
+                      aria-label="Search expense entries"
+                      placeholder="Description, category, card, type, date, or amount"
+                      value={entrySearch}
+                      onChange={(event) => {
+                        setEntrySearch(event.target.value);
+                        setLimit(50);
+                      }}
+                    />
+                  </label>
+                  {!entries.length && (
+                    <p className="breakdown-note">
+                      {entriesInScope.length
+                        ? 'No entries match this search.'
+                        : 'No expense entries in this category and date range.'}
+                    </p>
+                  )}
                   <div className="table-scroll">
                     <table>
                       <thead>

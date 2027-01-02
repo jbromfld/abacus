@@ -49,12 +49,12 @@ def test_role_can_read_only_the_explicit_allowlist(reader_engine):
 @pytest.mark.parametrize(
     "statement",
     [
-        "INSERT INTO month_status(month,complete) VALUES ('1999-01',true)",
+        "INSERT INTO recurring_debits(recurring_id,month) VALUES ('missing','1999-01')",
         "UPDATE settings SET currency=currency",
-        "DELETE FROM month_status WHERE month='1999-01'",
-        "TRUNCATE month_status",
+        "DELETE FROM recurring_debits WHERE month='1999-01'",
+        "TRUNCATE recurring_debits",
         "ALTER TABLE settings ADD COLUMN advisor_bad int",
-        "DROP TABLE month_status",
+        "DROP TABLE recurring_debits",
         "CREATE TABLE public.advisor_bad(id int)",
         "SELECT csv_mapping FROM accounts LIMIT 0",
         "SELECT stale_alert_enabled FROM accounts LIMIT 0",

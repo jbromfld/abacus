@@ -25,8 +25,7 @@ forms and review dialogs confirm before discarding unsaved changes.
 Unreachable BudgetImpactPlanner and ReserveMonitor screens, their exclusive
 styles, and the obsolete ReserveMonitor tests/mock have been removed. Current
 Planning and savings behavior remains covered by backend regressions. Funding
-calculations reuse per-schedule changes, and savings-aware forecast windows skip
-an unused intermediate projection.
+calculations reuse per-schedule changes.
 
 ## Completed follow-up
 

@@ -15,13 +15,12 @@ const props = {
   actualMonth: '2026-10',
   currentActual: false,
   onCurrentActualChange: vi.fn(),
-  onMonthChange: vi.fn(),
   currency: 'USD',
   revision: 0,
 };
 beforeEach(() => {
   vi.mocked(api).mockReset();
-  props.onMonthChange.mockReset();
+  props.onCurrentActualChange.mockReset();
   vi.mocked(api).mockImplementation(async (path) => {
     const params = new URLSearchParams(path.split('?')[1]);
     return {
@@ -38,43 +37,29 @@ beforeEach(() => {
     };
   });
 });
-it('accepts a typed month only on commit, validates boundaries, and keeps plus/minus navigation', async () => {
+it('uses the selected month as the default and lets a date range override it', async () => {
   render(<ExpenseBreakdown {...props} />);
   await screen.findByText('No recorded expenses in this range');
-  const month = screen.getByLabelText('Breakdown month');
-  const count = vi.mocked(api).mock.calls.length;
-  fireEvent.change(month, { target: { value: '2028' } });
-  expect(props.onMonthChange).not.toHaveBeenCalled();
-  expect(vi.mocked(api).mock.calls).toHaveLength(count);
-  fireEvent.change(month, { target: { value: '2028-02' } });
-  fireEvent.keyDown(month, { key: 'Enter' });
+  const start = screen.getByLabelText('Breakdown start');
+  const end = screen.getByLabelText('Breakdown end');
+  expect(start).toHaveValue('2026-10-01');
+  expect(end).toHaveValue('2026-10-31');
+  fireEvent.change(start, { target: { value: '2028-02-03' } });
+  fireEvent.change(end, { target: { value: '2028-02-18' } });
   await waitFor(() =>
     expect(
       vi
         .mocked(api)
         .mock.calls.some(([path]) =>
-          path.includes('start=2028-02-01&end=2028-02-29'),
+          path.includes('start=2028-02-03&end=2028-02-18'),
         ),
     ).toBe(true),
   );
-  expect(props.onMonthChange).toHaveBeenLastCalledWith('2028-02', 'actual');
-  fireEvent.change(month, { target: { value: '2028-13' } });
-  fireEvent.blur(month);
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    '1900-01 through 9998-12',
-  );
-  expect(props.onMonthChange).toHaveBeenCalledTimes(1);
-  fireEvent.keyDown(month, { key: 'Escape' });
-  expect(month).toHaveValue('2028-02');
   fireEvent.click(
-    screen.getByRole('button', { name: 'Previous breakdown month' }),
+    screen.getByRole('button', { name: 'Reset to selected month' }),
   );
-  expect(props.onMonthChange).toHaveBeenLastCalledWith('2028-01', 'actual');
-  fireEvent.change(month, { target: { value: '1900-01' } });
-  fireEvent.blur(month);
-  expect(
-    screen.getByRole('button', { name: 'Previous breakdown month' }),
-  ).toBeDisabled();
+  expect(start).toHaveValue('2026-10-01');
+  expect(end).toHaveValue('2026-10-31');
 });
 it('separates category charts from the entries pane while retaining the chosen category and range', async () => {
   const data = {
@@ -115,12 +100,17 @@ it('separates category charts from the entries pane while retaining the chosen c
   vi.mocked(api).mockResolvedValue(data);
   const show = vi.fn();
   const showBreakdown = vi.fn();
-  const { rerender } = render(
+  const { container, rerender } = render(
     <ExpenseBreakdown {...props} onShowEntries={show} />,
   );
-  const category = await screen.findByRole('button', {
-    name: /Dining 1 transactions/,
-  });
+  await waitFor(() =>
+    expect(
+      container.querySelector('.category-breakdown-row'),
+    ).toBeInTheDocument(),
+  );
+  const category = container.querySelector<HTMLButtonElement>(
+    '.category-breakdown-row',
+  )!;
   expect(screen.queryByText('Synthetic meal')).not.toBeInTheDocument();
   fireEvent.click(category);
   expect(show).toHaveBeenCalledOnce();
@@ -134,9 +124,9 @@ it('separates category charts from the entries pane while retaining the chosen c
   );
   expect(await screen.findByText('Synthetic meal')).toBeInTheDocument();
   expect(
-    screen.queryByRole('button', { name: /Dining 1 transactions/ }),
+    container.querySelector('.category-breakdown-row'),
   ).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Breakdown month')).toHaveValue('2026-10');
+  expect(screen.getByLabelText('Breakdown start')).toHaveValue('2026-10-01');
   fireEvent.click(screen.getByRole('button', { name: 'All categories' }));
   expect(showBreakdown).toHaveBeenCalledOnce();
   rerender(<ExpenseBreakdown {...props} view="breakdown" />);
@@ -144,6 +134,6 @@ it('separates category charts from the entries pane while retaining the chosen c
     screen.getByRole('heading', { name: 'Expense breakdown' }),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole('button', { name: /Dining 1 transactions/ }),
+    container.querySelector('.category-breakdown-row'),
   ).toBeInTheDocument();
 });

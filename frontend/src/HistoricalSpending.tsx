@@ -283,8 +283,9 @@ export default function HistoricalSpending({
           )}
         </div>
         <p className="chart-note">
-          Solid lines: actual spending. Dashed lines: forecast. Gaps indicate
-          missing records. Current and incomplete months are partial. Select a
+          Solid lines: recorded spending. Dashed lines: forecast. Month status
+          is complete after tracked bills due that month and linked card bills
+          due the following month are paid; otherwise it is partial. Select a
           month on the chart or in its data table to explore its expense
           breakdown.
         </p>
@@ -319,15 +320,11 @@ export default function HistoricalSpending({
                       </button>
                     </th>
                     <td>{t.status}</td>
-                    <td>{t.actual === null ? 'Missing' : fmt(t.actual)}</td>
+                    <td>{fmt(t.actual)}</td>
                     <td>{fmt(t.forecast)}</td>
                     {selectedCategories.map((c) => (
                       <React.Fragment key={c.id}>
-                        <td>
-                          {t.categories[c.id]?.actual == null
-                            ? 'Missing'
-                            : fmt(t.categories[c.id].actual!)}
-                        </td>
+                        <td>{fmt(t.categories[c.id]?.actual ?? 0)}</td>
                         <td>{fmt(t.categories[c.id]?.forecast ?? 0)}</td>
                       </React.Fragment>
                     ))}

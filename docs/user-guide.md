@@ -9,7 +9,7 @@
 3. Add named bank/card accounts for statement imports, manual transactions, or ACH.
 4. In **Recurring accounts**, add income, recurring bills, and budget allowances.
 5. Save an opening savings snapshot if you want projected savings balances.
-6. Use **Overview → The bigger picture** for the year, or **Planning → See the funding projection** for running cash.
+6. Use **Planning → See the funding projection** to review running cash and goal funding.
 7. Enter actual transactions or import statements, then inspect **Spending**.
 8. Add Planning goals and optionally configure card freshness monitoring and Budget advisor.
 
@@ -89,14 +89,6 @@ independently of the selected forecast month. It refreshes after changes and whe
 you return to the app, without using a model or requiring the advisor to be enabled.
 Planning is available from the main menu.
 
-**The bigger picture** keeps the selected year's monthly budget bars and adds a
-running cash forecast from the saved balance month. Markers flag negative cash or
-an annual bill's funding gap, even when unrelated budget room could cover it.
-The table shows monthly remaining, projected cash, and annual funding gaps. Months
-before the balance (or beyond the ten-year projection limit) have no projected
-cash balance. Income/expense bars and ordinary monthly deficit alerts still use
-the monthly budget. Click a month to open its Overview.
-
 Below the three Overview cards, **Annual expense funding & Planning** shows
 tracked upcoming and overdue bills, selected-month projected cash, and an actual-savings
 slider. It opens automatically when a bill has a funding gap. Future contributions
@@ -124,7 +116,11 @@ own effective months. Annual adjustments remain yearly totals. A one-month overr
 for an annual bill paid in one month must use its due month.
 
 **Amount history** shows defaults and overrides. Changes can be removed except the
-initial default. Edit a schedule to rename it, change its category, adjust its first
+initial default. The recurring account also shows the amount effective for the
+selected forecast month; older defaults remain visible as history. A Planning
+record follows amount changes only when it is linked to that annual bill. To link
+an existing plan, edit it in Planning and choose the bill under **Use an annual
+expense**. Independent plans keep their own amounts. Edit a schedule to rename it, change its category, adjust its first
 or final month, or configure dates/ACH. Moving the first month retains changes on
 their calendar dates and establishes a starting default where needed. Structural
 edits, including the distribution flag, can recalculate historical forecasts; use
@@ -241,6 +237,11 @@ day, choose the goal's target date yourself. The running cash forecast replaces
 the bill with one linked payment. Passing a deadline does not mark it paid or
 silently roll it into next year; an explicit paid confirmation releases its earmark.
 
+When a linked annual bill is confirmed paid, its plan is hidden from active plans
+and annual funding. Use **Show paid** in **Your plans** to review paid plans. Plans
+are kept; deleting remains a separate permanent action. Standalone plans have no
+linked bill payment status and remain visible.
+
 Plans share the one savings balance in earliest-target-date order, preserving the
 savings floor. Each card shows set aside, still needed, and a suggested monthly
 amount. Suggestions are not recorded transfers or proof of affordability. Without
@@ -277,14 +278,15 @@ entries**, **Transactions**, and **Historical trends**. Only the selected sectio
 is shown. Breakdown and entries share the date range, source, and selected
 category; switching to Transactions preserves those choices.
 
-**Expense breakdown** and **Transactions** follow the actual-spending period.
-Initially this is the month before the selected budget month; **Current month** switches to that selected month. The
-checkbox is shared with Overview. Previous/next controls step through complete
-months. In the breakdown month field, type **YYYY-MM** and press Enter or leave
-the field to apply it. Incomplete or out-of-range months do not change the period;
-Escape restores the current selection. Custom From/Through ranges remain available.
-Transaction search matches descriptions; rows can be added, edited, deleted, and
-assigned a named account and category.
+The top-right month picker sets the default period for every Spending section
+except **Historical trends**. **Expense breakdown**, **All expense entries**, and
+**Transactions** initially use the month before the selected budget month;
+**Current month** switches them to the selected month. In Expense breakdown and
+All expense entries, inclusive **From**/**Through** dates override the selected
+month. In Transactions, its own inclusive **From**/**Through** dates override the
+selected month. Changing the top-right month resets each section to its default
+month range. Transaction search matches descriptions; rows can be added, edited,
+deleted, and assigned a named account and category.
 
 Enter positive amounts for every transaction type:
 
@@ -301,7 +303,7 @@ charges/refunds/net, a bar chart, and individual records with account names. Cho
 a category bar/button/table row to open **All expense entries** for that category;
 **All categories** resets the filter. The entries section initially shows 50
 records; **Show more** reveals additional batches. **Transactions** separately
-provides search, manual entry/editing, and monthly completeness controls.
+provides date-range filtering, search, and manual entry/editing.
 
 Switch the breakdown to **Planned expenses** for recurring payables plus included
 purchases across complete calendar months. Forecast and actual ranges remain
@@ -316,11 +318,12 @@ ending last month. Filter one or more categories, toggle forecast overlays, and
 expand the matching data table. Choosing a chart/table month opens its Expense
 breakdown. Historical category filters do not change Transactions' description search.
 
-The numeric mean uses eligible past months in that window. Current/future and
-missing months are excluded. Past months with recorded activity count even if
-incomplete, with a warning; explicitly complete zero-spending months count as zero.
-A category with no expenses in an included month contributes zero. Refunds reduce
-the signed mean, and incomplete card data can understate it.
+The numeric mean uses eligible past months in that window. Current/future months
+are excluded. Past months with recorded activity count, as do months where every
+tracked bill due that month and every linked card bill due the following month
+are paid; a complete zero-spending month contributes zero. Past months with no
+recorded activity and an unpaid tracked bill are excluded. Refunds reduce the
+signed mean.
 
 **Category means & planning guides** lists each category's mean and an editable
 monthly reference. Enter a guide manually, choose **Use mean**, or clear it. A
@@ -339,12 +342,20 @@ hides the previous period's records until its request completes. Automatic ACH
 recording continues on the backend every minute; due-date and freshness cards keep
 their own local updates without resetting the transaction list.
 
-In Transactions, mark the actual month complete only after all records are entered.
-An unmarked month with no records is **missing**. Recorded months are **partial**
-until marked complete; current/future months always display partial. A complete
-month with no records is a known zero. Completeness is budget-wide and manual;
-imports/undo/deletions do not prove all statements are present. Revisit the marker
-after correcting records.
+Month status is based only on tracked bill occurrences. A month is **complete**
+when every tracked monthly and annual bill due that month is paid, plus every
+linked credit card bill due the following month; otherwise it is **partial**.
+Manual confirmations and recorded ACH debits both count as paid. Undated
+allowances and bills without payment tracking are excluded. A month with no
+tracked occurrences is complete. This status does not measure statement or
+transaction import coverage. Actual spending totals still come from recorded
+transactions.
+
+**What changed this month?** compares the latest two complete months found in the
+last 12 finished calendar months. An unpaid linked credit card bill for January,
+for example, keeps December incomplete until that bill is paid. If two complete
+months are not available in that window, the comparison explains why it cannot
+show a pair yet.
 
 ## Statement imports
 
@@ -354,8 +365,10 @@ PDFs are supported; scanned PDFs require another export because OCR is unavailab
 
 ### Upload and map
 
-1. Choose one or more files. Set default card and statement period, then check each
-   queued file's account/period, especially for a multi-month batch.
+1. Choose one or more files. The card choices come from credit card accounts in
+   **Settings → Bank & card accounts**. Set default card and statement period,
+   then check each queued file's account/period, especially for a multi-month
+   batch.
 2. Upload sequentially. One failure leaves other files available. **Stop after
    current file** pauses the queue; retry pending/failed entries without uploading
    successful ones again. There is no watched-folder or cron ingestion feature.
@@ -386,6 +399,18 @@ duplicate notes, and net spending totals. Use **Apply remembered payees** to fil
 empty categories, or label rows manually. **Add review row** allows manual repair.
 Zero-amount rows start unchecked; correct/select them if they should be saved.
 Invalid unchecked rows do not block valid selected rows.
+
+Add a credit card in **Settings → Bank & card accounts**, then link it to its
+tracked monthly payable in **Recurring accounts**. Statement imports use the
+credit card account listed in Settings; that same account identity appears on
+its upcoming bill. The review calculates purchases minus refunds across valid
+statement rows, including rows not selected for transaction saving; payments and
+fees are excluded.
+Edit that total if the statement needs a correction, then choose **Apply to next
+unpaid … bill** to confirm it. The action is available after **Validate & save
+review** (or saves the review first when you choose it directly) and does not
+require saving transactions. It updates that occurrence's
+displayed amount without changing the recurring schedule or other months.
 
 **Validate & save review** stores edits without actual transactions or category
 learning. **Save selected transactions** revalidates and saves atomically; only
@@ -506,10 +531,12 @@ edit, or forget rules. The heading shows the number of saved rules.
 - **Enable Budget advisor in the main menu:** optional; disabling chat does not
   disable PDF extraction or delete the model setting.
 - **Planning categories:** add, rename, or delete planning labels.
-- **Bank & card accounts:** add/rename/delete named accounts; names are not bank
-  connections. Accounts/categories referenced by financial records may need those
-  references resolved before deletion. Deleting a category also removes its payee
-  rules. Deleting a statement does not erase the card's CSV profile.
+- **Bank & card accounts:** add/rename/delete named bank and credit card accounts;
+  names are not bank connections. Statement imports use credit cards from this
+  list. Link each card to its tracked monthly payable in **Recurring accounts**
+  to enable statement total suggestions. Accounts/categories referenced by
+  financial records may need those references resolved before deletion. Deleting
+  a statement does not erase the card's CSV profile.
 - **Alert after 30 days:** opt in per account. Exactly 30 days is current; more than
   30 is stale. An account with no evidence warns immediately. Saved dated transactions
   and committed statement coverage establish freshness; old cycles imported today

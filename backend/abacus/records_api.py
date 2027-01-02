@@ -13,7 +13,7 @@ from .budget import shift_month
 from .db import session
 from .models import RecurringDebit, StatementImport, Transaction
 from .responses import ImportSummaryOut, Page, TransactionOut
-from .schemas import Month
+from .schemas import BillDate, Month
 
 router = APIRouter()
 DB = Annotated[Session, Depends(session)]
@@ -39,11 +39,19 @@ def page_cursor(value, identifier):
 def transactions(
     db: DB,
     month: Month | None = None,
+    start: BillDate | None = None,
+    end: BillDate | None = None,
     q: str = "",
     category_id: str | None = None,
     limit: int = Query(default=100, ge=1, le=200),
     cursor: str | None = None,
 ):
+    if (start is None) != (end is None):
+        raise HTTPException(422, "Choose both transaction range dates.")
+    if start and end and start > end:
+        raise HTTPException(
+            422, "Choose an end date on or after the transaction start date."
+        )
     query = (
         select(Transaction, RecurringDebit.id)
         .outerjoin(RecurringDebit, RecurringDebit.transaction_id == Transaction.id)
@@ -60,7 +68,12 @@ def transactions(
             )
         )
     )
-    if month:
+    if start and end:
+        query = query.where(
+            Transaction.date >= start,
+            Transaction.date <= end,
+        )
+    elif month:
         query = query.where(
             Transaction.date >= date.fromisoformat(month + "-01"),
             Transaction.date < date.fromisoformat(shift_month(month, 1) + "-01"),

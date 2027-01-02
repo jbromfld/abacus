@@ -53,7 +53,6 @@ from .dues import (
     upcoming_dues,
 )
 from .expenses import expense_breakdown, month_end, month_key
-from .funding import cash_projection
 from .import_api import router as import_router
 from .local_model import available_models
 from .memory_api import router as memory_router
@@ -63,7 +62,6 @@ from .models import (
     AmountChange,
     BillPayment,
     Category,
-    MonthStatus,
     Plan,
     Recurring,
     RecurringDebit,
@@ -86,7 +84,6 @@ from .schemas import (
     CategoryGuideIn,
     CategoryIn,
     ChangeIn,
-    CompleteIn,
     Month,
     RecurringCreate,
     RecurringIn,
@@ -444,7 +441,27 @@ def create_account(data: AccountIn, db: DB):
 
 @app.put("/api/accounts/{id}")
 def edit_account(id: str, data: AccountIn, db: DB):
-    return save(db, get(db, Account, id), data.model_dump(exclude_unset=True))
+    account = get(db, Account, id)
+    if (
+        "account_type" in data.model_fields_set
+        and account.account_type != data.account_type
+    ):
+        linked_schedule = db.scalar(
+            select(Recurring.id).where(Recurring.account_id == account.id)
+        )
+        ach_schedule = db.scalar(
+            select(Recurring.id).where(Recurring.ach_account_id == account.id)
+        )
+        if data.account_type == "bank" and linked_schedule:
+            raise HTTPException(
+                409,
+                "Unlink this card’s recurring bill before changing it to a bank account.",
+            )
+        if data.account_type == "credit_card" and ach_schedule:
+            raise HTTPException(
+                409, "Move this account’s ACH schedules to a bank account first."
+            )
+    return save(db, account, data.model_dump(exclude_unset=True))
 
 
 @app.patch("/api/accounts/{id}/monitoring")
@@ -475,8 +492,7 @@ def recurring(db: DB):
 @app.post("/api/recurring", status_code=201)
 def create_recurring(data: RecurringCreate, db: DB):
     category(db, data.category_id)
-    if data.ach_account_id:
-        get(db, Account, data.ach_account_id)
+    validate_recurring_accounts(db, data)
     item = Recurring(**due_settings(data))
     db.add(item)
     db.flush()
@@ -547,10 +563,7 @@ def confirm_bill_payment(id: str, period: str, data: BillPaymentIn, db: DB):
             )
             db.add(payment)
         elif payment.paid_on is None and row:
-            payment.due_date, payment.amount = (
-                date.fromisoformat(row["due_date"]),
-                row["amount"],
-            )
+            payment.due_date = date.fromisoformat(row["due_date"])
         payment.paid_on = data.paid_on or payment.paid_on or local_today()
     elif payment:
         payment.paid_on = None
@@ -566,11 +579,10 @@ def confirm_bill_payment(id: str, period: str, data: BillPaymentIn, db: DB):
 @app.put("/api/recurring/{id}")
 def edit_recurring(id: str, data: RecurringIn, db: DB):
     category(db, data.category_id)
-    if data.ach_account_id:
-        get(db, Account, data.ach_account_id)
     item = db.scalar(select(Recurring).where(Recurring.id == id).with_for_update())
     if not item:
         raise HTTPException(404, "Record not found.")
+    validate_recurring_accounts(db, data, item.id)
     if data.start_month != item.start_month:
         defaults = db.scalars(
             select(AmountChange)
@@ -596,6 +608,33 @@ def edit_recurring(id: str, data: RecurringIn, db: DB):
     save(db, item, due_settings(data, item))
     record_due(db)
     return item
+
+
+def validate_recurring_accounts(db, data, recurring_id=None):
+    if data.ach_account_id:
+        account = get(db, Account, data.ach_account_id)
+        if account.account_type != "bank":
+            raise HTTPException(422, "Choose a bank account for ACH recording.")
+    if data.account_id is None:
+        return
+    account = get(db, Account, data.account_id)
+    if account.account_type != "credit_card":
+        raise HTTPException(422, "Choose a credit card account for this bill.")
+    if (
+        data.kind != "payable"
+        or data.frequency != "monthly"
+        or not data.due_day
+        or data.ach_enabled
+    ):
+        raise HTTPException(
+            422,
+            "A credit card must link to a manual monthly payable with a due day.",
+        )
+    query = select(Recurring.id).where(Recurring.account_id == data.account_id)
+    if recurring_id:
+        query = query.where(Recurring.id != recurring_id)
+    if db.scalar(query):
+        raise HTTPException(409, "This credit card already has a recurring bill.")
 
 
 @app.put("/api/recurring/{id}/amount")
@@ -670,62 +709,22 @@ def forecast_window(
     start: Month,
     db: DB,
     months: int = Query(default=12, ge=1, le=24),
-    include_savings: bool = False,
 ):
     last = shift_month(start, months - 1)
     if last > "9998-12":
         raise HTTPException(422, "The forecast window must end by December 9998.")
     inputs = ForecastInputs(db)
     actuals = ActualWindow(db, start, last)
-    setting = db.get(Settings, 1)
-    savings = setting.savings_balance if include_savings else None
-    funding = (
-        planning_summary(db, inputs=inputs, include_projection=False)
-        if include_savings
-        else None
-    )
-    running = (
-        cash_projection(inputs, setting, funding["plans"], start, months)
-        if funding
-        else None
-    )
     result = []
     for offset in range(months):
         month = shift_month(start, offset)
         values = inputs.forecast(month)
         recorded = actuals.actual(month)
-        point = running["months"][offset] if running else None
-        due = (
-            [
-                r
-                for r in funding["plans"]
-                if r["target_date"][:7] == month and r.get("funding_gap") is not None
-            ]
-            if funding
-            else []
-        )
         result.append(
             {
                 **values,
                 "actual": recorded,
                 "actual_deficit": recorded["expenses"] > values["income"],
-                **(
-                    {
-                        "savings_balance": savings,
-                        "remaining_with_savings": point["balance"],
-                        "savings_adjusted_deficit": point["balance"] < 0
-                        if point["balance"] is not None
-                        else values["deficit"],
-                        "projected_savings": point["balance"],
-                        "cash_expenses": point["cash_expenses"],
-                        "funding_gap": sum(r["funding_gap"] for r in due),
-                        "annual_funding": due,
-                        "projection_basis": running["basis"],
-                        "income_complete": running["income_complete"],
-                    }
-                    if include_savings
-                    else {}
-                ),
             }
         )
     return result
@@ -754,7 +753,7 @@ def trends(
     if selected and not selected <= {c.id for c in cats}:
         raise HTTPException(404, "Category not found.")
     inputs = ForecastInputs(db)
-    actuals = ActualWindow(db, first, end)
+    actuals = ActualWindow(db, first, end, inputs=inputs)
     points = []
     for offset in range(12):
         month = shift_month(first, offset)
@@ -768,9 +767,7 @@ def trends(
                 )
         by_category = {
             c.id: {
-                "actual": None
-                if recorded["status"] == "missing"
-                else actuals.totals.get(month, {}).get(c.id, 0),
+                "actual": actuals.totals.get(month, {}).get(c.id, 0),
                 "forecast": totals.get(c.id, 0),
             }
             for c in cats
@@ -785,9 +782,7 @@ def trends(
                     if selected is None or key in selected
                 ),
                 "income": values["income"],
-                "actual": None
-                if recorded["status"] == "missing"
-                else recorded["expenses"],
+                "actual": recorded["expenses"],
                 "status": recorded["status"],
                 "categories": by_category,
             }
@@ -812,13 +807,6 @@ def breakdown(
         return expense_breakdown(db, start, end, basis)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
-
-
-@app.put("/api/months/{month}")
-def complete(month: Month, data: CompleteIn, db: DB):
-    return save(
-        db, db.get(MonthStatus, month) or MonthStatus(month=month), data.model_dump()
-    )
 
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"

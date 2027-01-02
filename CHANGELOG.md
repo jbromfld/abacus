@@ -58,7 +58,7 @@ Compared with [v0.1.0](https://github.com/jbromfld/abacus/compare/v0.1.0...v0.2.
 - **Unified Planning:** tax, vacation, and purchase goals with exact target dates,
   editable categories, amount sliders, and links to annual bills. Shared savings
   are earmarked by deadline after protecting the savings floor. Funding gaps and
-  a running cash projection appear in Planning, Overview, and The bigger picture.
+  a running cash projection appear in Planning and Overview.
 - **Annual expected income:** year-specific estimates with optional inclusion in
   forecasts and exact allocation across twelve months. Estimates supplement
   recurring income without creating transactions or changing recorded savings.
@@ -118,8 +118,6 @@ Compared with [v0.1.0](https://github.com/jbromfld/abacus/compare/v0.1.0...v0.2.
   Removed routes return 404; removed request fields are rejected.
 - Transaction and import-history list responses changed from arrays to
   `{items, next_cursor}`. API clients must consume the page envelope.
-- Savings-aware forecast fields now represent a running cash balance rather than
-  independently adding the same savings balance to each month.
 - Merchant-specific `payee_matching.json` patterns and automatic fuzzy category
   guesses were retired. Manage approved aliases in Settings → Remembered payees;
   deterministic import classification continues without model calls.

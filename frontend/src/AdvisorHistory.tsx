@@ -50,7 +50,7 @@ export default function AdvisorHistory({
                 {row.category}
               </th>
               {row.monthly_net_minor.map((n, j) => (
-                <td key={j}>{n === null ? 'Missing' : fmt(n)}</td>
+                <td key={j}>{fmt(n)}</td>
               ))}
               {[2, 3].map((count) => {
                 const comparison = row.comparisons.find(
@@ -63,10 +63,7 @@ export default function AdvisorHistory({
                       <small>
                         {comparison.from_month} → {comparison.to_month}
                         {comparison.partial_month_count > 0
-                          ? ' · incomplete data'
-                          : ''}
-                        {comparison.missing_month_count > 0
-                          ? ' · missing data'
+                          ? ' · bills unpaid'
                           : ''}
                       </small>
                     )}
@@ -85,9 +82,9 @@ export default function AdvisorHistory({
       <p>
         Read-only local context. Refunds reduce spending; card payments and
         transfers are excluded. Current and future months are excluded from
-        comparisons. Missing months are unknown; incomplete months may
-        understate spending. Changes compare the first and last month of each
-        window.
+        comparisons. “Partial” means tracked bills remain unpaid; status does
+        not describe transaction import coverage. Changes compare the first and
+        last month of each window.
       </p>
       {renderRows(history.categories)}
       <details>

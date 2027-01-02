@@ -1,7 +1,7 @@
 """Explicit contracts for core read endpoints."""
 
 from datetime import date
-from typing import Generic, TypeVar
+from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
@@ -59,6 +59,7 @@ class CategoryOut(Response):
 class AccountOut(Response):
     id: str
     name: str
+    account_type: Literal["bank", "credit_card"]
     stale_alert_enabled: bool
     csv_mapping: dict[str, str | None] | None
     last_information_date: str | None
@@ -68,8 +69,7 @@ class AccountOut(Response):
 
 class ActualOut(Response):
     expenses: int
-    status: str
-    marked_complete: bool
+    status: Literal["complete", "partial"]
     transaction_count: int
 
 

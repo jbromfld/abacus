@@ -79,5 +79,5 @@ def category_averages(db, end, category_ids=None, categories=None):
         "excluded_months": [month for month in months if month not in eligible],
         "average": overall,
         "categories": stats,
-        "basis": "Recorded past months only, including incomplete months with a warning. Missing/current/future months are excluded; explicitly complete zero months count. Refunds reduce spending; payments and transfers are excluded. Category guides are informational and never added to expenses.",
+        "basis": "Recorded past months with activity, plus months whose tracked bill occurrences are all paid. Current/future months and past months with neither recorded spending nor all tracked bills paid are excluded. Refunds reduce spending; payments and transfers are excluded. Category guides are informational and never added to expenses.",
     }

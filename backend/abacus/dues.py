@@ -9,7 +9,13 @@ from sqlalchemy import select
 
 from .budget import annual_due_month, effective_change, scheduled_amount, shift_month
 from .clock import local_today
-from .models import AmountChange, BillPayment, Recurring, RecurringDebit, Transaction
+from .models import (
+    AmountChange,
+    BillPayment,
+    Recurring,
+    RecurringDebit,
+    Transaction,
+)
 
 
 def automatic_occurrence(item, period):
@@ -57,12 +63,92 @@ def occurrence(item, changes, period):
     # Stored amounts are full yearly totals, even for distributed forecasts.
     return {
         "recurring_id": item.id,
+        "account_id": item.account_id,
         "period": period,
         "name": item.name,
         "category_id": item.category_id,
         "due_date": due.isoformat(),
         "amount": change.amount,
     }
+
+
+def next_unpaid_occurrence(db, item):
+    if item.kind != "payable" or item.frequency != "monthly" or item.ach_enabled:
+        return None
+    day, tracking = due_configuration(item)
+    if not day or not tracking:
+        return None
+    start = max(item.start_month, tracking.strftime("%Y-%m"))
+    end = item.end_month or "9998-12"
+    if start > end:
+        return None
+    changes = db.scalars(
+        select(AmountChange).where(AmountChange.recurring_id == item.id)
+    ).all()
+    paid = {
+        payment.period
+        for payment in db.scalars(
+            select(BillPayment).where(BillPayment.recurring_id == item.id)
+        )
+        if payment.paid_on is not None
+    }
+    month = start
+    while month <= end:
+        row = occurrence(item, changes, month)
+        if row and month not in paid:
+            return row
+        month = shift_month(month, 1)
+    return None
+
+
+def bill_completion_by_month(db, first, last, schedules=None, changes_by_schedule=None):
+    """A month closes after its bills and following-month card bills are paid."""
+    if schedules is None:
+        schedules = db.scalars(select(Recurring)).all()
+    if changes_by_schedule is None:
+        changes_by_schedule = defaultdict(list)
+        for change in db.scalars(select(AmountChange)):
+            changes_by_schedule[change.recurring_id].append(change)
+    paid = {
+        (payment.recurring_id, payment.period)
+        for payment in db.scalars(select(BillPayment))
+        if payment.paid_on is not None
+    }
+    paid.update(
+        (row.recurring_id, row.month)
+        for row in db.scalars(select(RecurringDebit))
+        if row.transaction_id is not None
+    )
+    items = [item for item in schedules if item.kind == "payable"]
+    result = {}
+    month = first
+    while month <= last:
+        complete = True
+        for item in items:
+            if item.frequency == "monthly":
+                row = occurrence(item, changes_by_schedule[item.id], month)
+                period = month
+            elif item.frequency == "annual":
+                period = month[:4]
+                row = occurrence(item, changes_by_schedule[item.id], period)
+                if row and row["due_date"][:7] != month:
+                    row = None
+            else:
+                row = None
+                period = ""
+            if row and (item.id, period) not in paid:
+                complete = False
+                break
+            # Recurring.account_id is validated as a credit card when linked.
+            if item.account_id and item.frequency == "monthly":
+                card_period = shift_month(month, 1)
+                card_row = occurrence(item, changes_by_schedule[item.id], card_period)
+                if card_row and (item.id, card_period) not in paid:
+                    complete = False
+                    break
+        result[month] = complete
+        month = shift_month(month, 1)
+    return result
 
 
 def upcoming_dues(db):
@@ -99,7 +185,7 @@ def upcoming_dues(db):
             "amount": debit.amount
             if debit
             else payment.amount
-            if confirmed
+            if payment
             else row["amount"],
             "paid": paid,
             "paid_on": debit.date.isoformat()

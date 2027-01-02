@@ -10,7 +10,7 @@ import {
 import Modal from './Modal';
 import { api, loadImport } from './api';
 import { syncImportUpdate, importStage } from './batchStatus';
-import type { Category, ImportJob, ImportUpdate } from './api';
+import type { Account, ImportJob, ImportUpdate } from './api';
 
 type Item = {
   id: string;
@@ -30,7 +30,7 @@ export default function BatchUploadDialog({
   onPrepared,
   onReview,
 }: {
-  accounts: Category[];
+  accounts: Account[];
   month: string;
   initialAccount: string;
   latestReview: ImportUpdate | null;
@@ -222,7 +222,7 @@ export default function BatchUploadDialog({
         )}
       </div>
       {!accounts.length && (
-        <p className="notice">Add a card account in Settings first.</p>
+        <p className="notice">Add a credit card account in Settings first.</p>
       )}
       {error && (
         <p className="notice danger" role="alert">

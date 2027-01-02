@@ -127,6 +127,9 @@ class Recurring(Base):
     ach_day: Mapped[int | None] = mapped_column(Integer)
     ach_start_month: Mapped[str | None] = mapped_column(String(7))
     ach_account_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id"))
+    account_id: Mapped[str | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), unique=True
+    )
     __table_args__ = (
         CheckConstraint("kind IN ('payable','receivable')"),
         CheckConstraint("frequency IN ('monthly','annual')"),
@@ -171,10 +174,18 @@ class Account(Base):
     __tablename__ = "accounts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     name: Mapped[str] = mapped_column(String(120), unique=True)
+    account_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="bank", server_default="bank"
+    )
     stale_alert_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
     csv_mapping: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "account_type IN ('bank', 'credit_card')", name="ck_accounts_account_type"
+        ),
+    )
 
 
 class StatementImport(Base):
@@ -189,6 +200,14 @@ class StatementImport(Base):
     error: Mapped[str] = mapped_column(String(2000), default="")
     source: Mapped[dict] = mapped_column(JSON)
     rows: Mapped[list] = mapped_column(JSON, default=list)
+    bill_amount: Mapped[int | None] = mapped_column(BigInteger)
+    bill_amount_manual: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    bill_applied_recurring_id: Mapped[str | None] = mapped_column(
+        ForeignKey("recurring.id", ondelete="SET NULL")
+    )
+    bill_applied_period: Mapped[str | None] = mapped_column(String(7))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
@@ -224,12 +243,6 @@ class Transaction(Base):
         CheckConstraint("kind IN ('purchase','refund','fee','payment','transfer')"),
         CheckConstraint("kind IN ('payment','transfer') OR category_id IS NOT NULL"),
     )
-
-
-class MonthStatus(Base):
-    __tablename__ = "month_status"
-    month: Mapped[str] = mapped_column(String(7), primary_key=True)
-    complete: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class RecurringDebit(Base):

@@ -34,30 +34,20 @@ export type Recurring = {
   ach_day: number | null;
   ach_start_month: string | null;
   ach_account_id: string | null;
+  account_id: string | null;
   changes: Change[];
 };
 export type Transaction = Omit<Contract.TransactionOut, 'import_id'> & {
   import_id?: string | null;
 };
 export type Forecast = Contract.ForecastOut;
-export type SavingsAwareForecast = Forecast & {
-  savings_balance: number | null;
-  remaining_with_savings: number | null;
-  projected_savings?: number | null;
-  cash_expenses?: number | null;
-  funding_gap?: number;
-  projection_basis?: string;
-  income_complete?: boolean;
-  savings_adjusted_deficit: boolean;
-};
-
 export type Trend = {
   month: string;
   forecast: number;
   income: number;
-  actual: number | null;
+  actual: number;
   status: string;
-  categories: Record<string, { actual: number | null; forecast: number }>;
+  categories: Record<string, { actual: number; forecast: number }>;
 };
 export type ReviewRow = {
   date: string;
@@ -75,6 +65,10 @@ export type ReviewRow = {
 };
 export type ImportSummary = Contract.ImportSummaryOut;
 export type ImportJob = ImportSummary & {
+  bill_amount?: number | null;
+  bill_amount_manual?: boolean;
+  bill_applied_recurring_id?: string | null;
+  bill_applied_period?: string | null;
   commit_summary?: { added: number; skipped: number } | null;
   rows: ReviewRow[];
   source: {
@@ -193,6 +187,7 @@ export async function loadImport(id: string): Promise<ImportJob> {
 
 export type BillOccurrence = {
   recurring_id: string;
+  account_id: string | null;
   period: string;
   name: string;
   category_id: string | null;
@@ -336,7 +331,6 @@ export type AdvisorSpendingComparison = {
   last_month_minor: number | null;
   change_minor: number | null;
   partial_month_count: number;
-  missing_month_count: number;
 };
 export type AdvisorSpendingHistory = {
   start_month: string;
@@ -345,13 +339,13 @@ export type AdvisorSpendingHistory = {
   basis: string;
   categories: {
     category: string;
-    monthly_net_minor: (number | null)[];
+    monthly_net_minor: number[];
     comparisons: AdvisorSpendingComparison[];
   }[];
   payees: {
     payee: string;
     category: string;
-    monthly_net_minor: (number | null)[];
+    monthly_net_minor: number[];
     comparisons: AdvisorSpendingComparison[];
   }[];
   payee_limit: number;

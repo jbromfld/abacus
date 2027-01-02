@@ -51,27 +51,33 @@ Ollama to be reachable.
 | DELETE | `/api/categories/{id}` | Delete when references permit |
 | PATCH | `/api/categories/{id}/guide` | Set `monthly_guide` in minor units, or `null` to clear |
 | GET | `/api/spending/averages` | Required `end`; optional repeated `category_ids`; means, sample/partial counts, included/excluded months, guide suggestions |
-| GET | `/api/accounts` | Named bank/card accounts, saved `csv_mapping`, freshness dates/flags |
-| POST | `/api/accounts` | Create with `name`, optional `stale_alert_enabled` |
-| PUT | `/api/accounts/{id}` | Edit name/monitoring; omitted fields preserve current values |
+| GET | `/api/accounts` | Named bank/card accounts with canonical `id`, `account_type`, saved `csv_mapping`, and freshness dates/flags |
+| POST | `/api/accounts` | Create with `name`, `account_type` (`bank` or `credit_card`), and optional `stale_alert_enabled` |
+| PUT | `/api/accounts/{id}` | Edit name/type/monitoring; omitted fields preserve current values |
 | PATCH | `/api/accounts/{id}/monitoring` | Set `stale_alert_enabled` |
 | DELETE | `/api/accounts/{id}` | Delete when references permit |
 
 Guides are informational. They do not change forecast or savings calculations.
 Accounts are named local records, not connected financial institutions.
+The account `id` is the canonical identity used by statement imports and card
+bill occurrences. A recurring monthly payable links to that account through its
+optional `account_id`; schedule and payment records keep their own internal
+recurring IDs. Statement imports accept credit card account IDs only in the UI.
+Credit cards without a linked recurring bill can still be imported, but cannot
+apply a statement total to Upcoming monthly bills until a bill is linked.
 
 ## Recurring schedules, ACH, and paid status
 
 | Method | Path | Purpose / inputs |
 | --- | --- | --- |
-| GET | `/api/recurring` | Schedules with amount `changes` |
-| POST | `/api/recurring` | Create schedule plus initial `amount`; may catch up due configured ACH actuals |
-| PUT | `/api/recurring/{id}` | Edit schedule fields; amount history remains separately managed |
+| GET | `/api/recurring` | Schedules with amount `changes` and optional linked card `account_id` |
+| POST | `/api/recurring` | Create schedule plus initial `amount`; optional `account_id` links a credit card; may catch up due configured ACH actuals |
+| PUT | `/api/recurring/{id}` | Edit schedule fields and optional linked card `account_id`; amount history remains separately managed |
 | DELETE | `/api/recurring/{id}` | Remove schedule and linked confirmations/occurrence identities; actual transactions remain |
 | PUT | `/api/recurring/{id}/amount` | Upsert `{month,amount,override}`; `override=false` is an effective default |
 | DELETE | `/api/recurring/{id}/amount/{change_id}` | Remove an override/default except the initial default |
 | POST | `/api/recurring/record-due` | Idempotently catch up due ACH actuals; writes actual transactions |
-| GET | `/api/recurring/dues` | Today/window, upcoming and overdue monthly occurrences, annual summaries, history |
+| GET | `/api/recurring/dues` | Today/window, upcoming and overdue occurrences with canonical card `account_id` where linked, annual summaries, history |
 | PUT | `/api/recurring/{id}/payments/{period}` | Idempotent manual paid-status update: `{paid,paid_on}` |
 
 Schedule fields: `name`, `kind` (`payable`/`receivable`), `frequency`
@@ -164,13 +170,6 @@ include `monthly_allocation`, `contributions`, `projected_contributions`,
 `projected_funding`, and `funding_gap`; unknown funding is null. Paid/inactive goals
 release earmarks and do not have active funding-gap fields.
 
-`GET /api/forecasts?...&include_savings=true` uses the same running cash engine,
-including saved goals. `projected_savings` and legacy `remaining_with_savings`
-now carry a running balance, or null before the saved balance month/beyond ten
-years. `cash_expenses` pays dated annual bills once instead of monthly allocations.
-`funding_gap` sums tracked annual goals due in that month; `annual_funding` gives
-those goal details. Monthly budget fields are unchanged.
-
 Advisor chat accepts optional `plan_id`. The server resolves it inside the fresh
 read-only snapshot and rejects a response if that plan was edited or deleted
 while the model was answering. `plans` and `plan_categories` require the normal
@@ -187,11 +186,15 @@ Migration 0016 clears their obsolete saved plan records.
 | GET | `/api/forecast` | Required `month`; optional `preview=PURCHASE_ID` for that same month |
 | GET | `/api/trends` | Required `end`; optional repeated `category_ids`; rolling 12-month values |
 | GET | `/api/expenses/breakdown` | Required `start`, `end`; `basis=actual` (default) or `forecast` |
-| PUT | `/api/months/{month}` | Manual completeness marker `{complete:true/false}` |
 | GET | `/api/transactions` | Optional `month`, description substring `q`, and single `category_id` |
 | POST | `/api/transactions` | Create actual transaction with the fields below; learns reviewed category memory |
 | PUT | `/api/transactions/{id}` | Edit actual details using the transaction input schema; learns category memory |
 | DELETE | `/api/transactions/{id}` | Delete actual; does not erase learned payee memory |
+
+`GET /api/transactions` accepts either the existing `month` filter or inclusive
+`start` and `end` dates. Provide both range dates together; a complete date range
+takes precedence over `month`. Reversed ranges return 422. Filters apply before
+cursor paging.
 
 Transaction input: `date`, `description`, positive `amount`, `kind`, `account_id`,
 and `category_id` (required except for payments/transfers). Kinds are `purchase`,
@@ -199,9 +202,18 @@ and `category_id` (required except for payments/transfers). Kinds are `purchase`
 
 Forecast responses separate `income`, `expenses`, `remaining`, `deficit`, `lines`,
 `actual`, and `actual_deficit`. Actuals group by transaction date, not statement
-period. Missing trend values are `null`, not zero; complete zero months are zero.
-Breakdowns include charges/refunds/net, category aggregates, entries, and month
-completeness. Forecast breakdowns require full calendar-month boundaries.
+period. Actual trend values are recorded spending totals, with zero when no
+spending is recorded. Month status is `complete` when all tracked bill
+occurrences due that month and linked credit card bills due the following month
+are paid, and `partial` otherwise. Breakdowns include
+charges/refunds/net, category aggregates, entries, and month status. Forecast
+breakdowns require full calendar-month boundaries.
+
+Only occurrences with configured payment tracking and a due date affect status.
+Manual confirmations and recorded ACH debits both count as paid; a month with
+no tracked occurrences is complete. Linked card bills due in the following month
+also affect the prior month’s status. The former manual `PUT /api/months/{month}`
+marker is no longer available.
 
 ## Savings projections
 
@@ -235,7 +247,8 @@ savings, breaches, missing income, and status. Unknown savings remains `null`.
 | PUT | `/api/imports/{id}/mapping` | Parse rows and save per-card mapping; replaces review edits |
 | POST | `/api/imports/{id}/categorize` | Apply memory to empty categories without model categorization |
 | POST | `/api/imports/{id}/process` | Queue local row processing/PDF extraction; poll the job afterward |
-| PUT | `/api/imports/{id}/review` | Save/validate `{rows:[...]}` without committing actuals |
+| PUT | `/api/imports/{id}/review` | Save/validate `{rows:[...], bill_amount?, bill_amount_manual?}` without committing actuals |
+| POST | `/api/imports/{id}/apply-bill-amount` | Apply the saved purchase-minus-refund total to the linked bill's next unpaid occurrence; does not commit transactions |
 | POST | `/api/imports/{id}/commit` | Atomically save valid selected rows; skip exact cross-import CSV overlaps |
 | POST | `/api/imports/{id}/undo` | Delete every linked actual transaction; retain import and memory |
 | DELETE | `/api/imports/{id}` | Delete eligible stopped/uncommitted/undone import and release file fingerprint |
@@ -254,6 +267,11 @@ and `source_index` to retain a prepared row's provenance. The server preserves s
 and validates errors/duplicate flags. Manually added rows have manual-review source.
 Resolve all selected-row errors before commit; invalid unchecked rows do not block
 valid ones. A commit with only already-imported rows may finish with zero additions.
+`bill_amount` is integer minor units and can be edited independently of row selection;
+when `bill_amount_manual` is false, validation recalculates it from all valid purchase
+and refund rows. Applying the amount creates or updates an unpaid occurrence snapshot;
+it does not change the recurring schedule. Repeating the same apply request is
+idempotent for that import.
 
 ```text
 prepare → prepared or review (saved CSV mapping applied)
@@ -418,14 +436,14 @@ from payment-tracking lists.
 - `payees:[{payee,category,monthly_net_minor,comparisons}]` with normalized labels,
   `payee_limit` (20), `additional_payees_omitted`, and `payee_selection`.
 - Each comparison identifies `months` (2 or 3), `from_month`, `to_month`,
-  `first_month_minor`, `last_month_minor`, `change_minor`, `partial_month_count`,
-  and `missing_month_count`. Arrays align with the shared `months` list.
+  `first_month_minor`, `last_month_minor`, `change_minor`, and
+  `partial_month_count`. Arrays align with the shared `months` list.
 
-`change_minor` is the last month minus the first, and is null when any month in
-that window is missing. Refunds are negative spending; purchases and fees count;
-payments/transfers are excluded. Partial months remain qualified evidence rather
-than complete actuals. All summary values are deterministic; payee selection is
-bounded and is not a claim that the full ledger was sent. `reply` may be Markdown.
+`change_minor` is the last month minus the first. Refunds are negative spending;
+purchases and fees count; payments/transfers are excluded. `partial_month_count`
+counts months with unpaid tracked bill occurrences; it does not describe
+transaction import coverage. All summary values are deterministic; payee selection
+is bounded and is not a claim that the full ledger was sent. `reply` may be Markdown.
 No new endpoint gives the model arbitrary transaction lookup or SQL access.
 
 
@@ -436,17 +454,19 @@ ending at the selected month or the latest finished month, whichever is earlier.
 It contains `previous_month`, `month`, completeness statuses, `totals`, `accounts`
 (named accounts only, no IDs), and `categories`. Rows contain `previous_minor`,
 `current_minor`, and `change_minor`: purchases and fees less refunds, by transaction
-date. Card payments and transfers are excluded. Missing months produce null values;
-explicitly complete zero months produce zero. Partial data is labeled.
+date. Card payments and transfers are excluded. Months without recorded spending
+produce zero values. Status is complete when all tracked bills due that month and
+linked credit card bills due the following month are paid, and partial otherwise;
+status does not describe transaction import coverage.
 
 Its `budget_impact` rows subtract actual recorded spending from planned income for
-each comparison month. Unrecorded income or missing actuals yields unknown room.
+each comparison month. Unrecorded income yields unknown room.
 These are not verified income receipts, achieved savings, or a bank balance.
 `forecast_comparison` remains separate planning evidence for forecast shortfalls;
 a changed allowance never establishes changed actual spending. Future
 `savings_projection` continues to use budget assumptions, not a substitution of
 historical charges. History rows also include Python-calculated `average_minor`
-and `sample_count`, excluding missing months. The local-model payload receives
+and `sample_count`. The local-model payload receives
 formatted currency values for all monetary paths, including forecast changes,
 annual payments, and savings. Model-only forecast/projection tables share column
 labels to reduce prompt size; the API retains integer
@@ -454,17 +474,13 @@ minor units for UI calculations.
 
 
 `GET /api/spending/comparison` is a deterministic Overview read, available without
-Budget advisor enabled. It returns `{today,comparison}` for the latest two finished
-months in `APP_TIMEZONE`, including account/category deltas and completeness. It
-never invokes Ollama or web research and does not depend on the selected forecast
-month. Refunds reduce spending; payments/transfers are excluded.
-
-`GET /api/forecasts?...&include_savings=true` adds the running cash and annual
-funding fields described under [Planning](#planning). `savings_adjusted_deficit`
-flags a negative projected balance; if no cash estimate is available, it falls
-back to the monthly budget deficit. Funding gaps are independent warnings.
-Ordinary `remaining`/`deficit` fields are unchanged. The parameter defaults false.
-
+Budget advisor enabled. It returns `{today,comparison}` for the latest two complete
+months among the last 12 finished calendar months in `APP_TIMEZONE`, including
+account/category deltas and completeness. `comparison` is null when fewer than two
+complete months exist in that window. Completion includes linked card bills due
+the following month. The endpoint never invokes Ollama or web research and does
+not depend on the selected forecast month. Refunds reduce spending;
+payments/transfers are excluded.
 
 ### Permanent budget-alert acknowledgements
 
@@ -483,8 +499,9 @@ checkpoint-based dismissal. The advisor login receives no access to this table.
 `{items,next_cursor}`. Pass `limit` (default 100, maximum 200) and return the
 opaque `next_cursor` as `cursor` for the next page. A null cursor ends the list.
 Transactions sort by date descending then ID ascending; imports sort by creation
-time descending then ID ascending. Transaction `month`, `category_id`, and literal
-`q` search filters apply before paging. Reset the cursor when filters change.
+time descending then ID ascending. Transaction `month` or inclusive `start`/`end`,
+`category_id`, and literal `q` search filters apply before paging. Reset the cursor
+when filters change.
 Malformed cursors and out-of-range limits return 422. Cursors describe the current
 data rather than a historical snapshot; refresh starts at the first page.
 

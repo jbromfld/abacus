@@ -41,8 +41,29 @@ def infer_monthly_bill(message, month, currency):
         r"[-−]\s*(?:USD|CAD|AUD|EUR|GBP|JPY|CHF|[$€£])?\s*\d", message, re.IGNORECASE
     ):
         return None
-    pattern = r"(?<![\w.,$€£-])(?P<currency>USD|CAD|AUD|EUR|GBP|JPY|CHF|[$€£])?\s*(?P<amount>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s+(?:monthly\s+(?:bill|expense|payment|subscription)|(?:bill|expense|payment|subscription)\s+(?:per|a)\s+month)\b"
-    matches = list(re.finditer(pattern, message, re.IGNORECASE))
+    phrase_pattern = (
+        r"(?:monthly\s+(?:bill|expense|payment|subscription)|"
+        r"(?:bill|expense|payment|subscription)\s+(?:per|a)\s+month)\b"
+    )
+    amount_pattern = re.compile(
+        r"(?P<currency>USD|CAD|AUD|EUR|GBP|JPY|CHF|[$€£])?\s{0,16}"
+        r"(?P<amount>(?:\d{1,3}(?:,\d{3}){1,4}|\d{1,13})"
+        r"(?:\.\d{1,2})?)\s{1,16}\Z",
+        re.IGNORECASE,
+    )
+    matches = []
+    for phrase in re.finditer(phrase_pattern, message, re.IGNORECASE):
+        prefix_start = max(0, phrase.start() - 64)
+        prefix = message[prefix_start : phrase.start()]
+        amount = amount_pattern.search(prefix)
+        if amount is None:
+            continue
+        token_start = prefix_start + (
+            amount.start("currency") if amount["currency"] else amount.start("amount")
+        )
+        if token_start and re.match(r"[\w.,$€£-]", message[token_start - 1]):
+            continue
+        matches.append(amount)
     if len(matches) != 1:
         return None
     token = (matches[0]["currency"] or currency).upper()
@@ -59,7 +80,7 @@ def infer_monthly_bill(message, month, currency):
         value = Decimal(matches[0]["amount"].replace(",", "")) * (
             1 if currency == "JPY" else 100
         )
-        if value != value.to_integral_value():
+        if value != value.to_integral_value() or not 0 < value <= 9_000_000_000_000:
             return None
         return MonthlyBillScenario(amount=int(value), start_month=month)
     except (InvalidOperation, ValueError):

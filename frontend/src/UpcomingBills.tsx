@@ -9,7 +9,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { api, money } from './api';
-import type { BillOccurrence, Category, DueSummary } from './api';
+import type { Account, BillOccurrence, Category, DueSummary } from './api';
 import Modal from './Modal';
 
 const dayLabel = (value: string) =>
@@ -22,6 +22,7 @@ const dayLabel = (value: string) =>
 export default function UpcomingBills({
   currency,
   categories,
+  accounts,
   revision,
   onEdit,
   onAdd,
@@ -29,6 +30,7 @@ export default function UpcomingBills({
 }: {
   currency: string;
   categories: Category[];
+  accounts: Account[];
   revision: number;
   onEdit: (id: string) => void;
   onAdd: () => void;
@@ -38,7 +40,7 @@ export default function UpcomingBills({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [includePaid, setIncludePaid] = useState(false);
   const [confirm, setConfirm] = useState<BillOccurrence | null>(null);
   const [paidOn, setPaidOn] = useState('');
   const [confirmError, setConfirmError] = useState('');
@@ -110,96 +112,103 @@ export default function UpcomingBills({
     }
   };
   const upcoming = (data?.monthly_upcoming ?? []).filter(
-    (bill) => !unpaidOnly || !bill.paid,
+    (bill) => includePaid || !bill.paid,
   );
   const overdue = (data?.monthly_overdue ?? []).filter(
-    (bill) => !unpaidOnly || !bill.paid,
+    (bill) => includePaid || !bill.paid,
   );
-  const row = (bill: BillOccurrence, label?: string) => (
-    <li className="bill-row" key={bill.recurring_id + bill.period}>
-      <div className={'bill-date ' + (bill.status === 'overdue' ? 'red' : '')}>
-        <CalendarDays size={16} />
-        <strong>{dayLabel(bill.due_date)}</strong>
-        <small>
-          {bill.paid
-            ? bill.paid_source === 'ach'
-              ? 'Paid by ACH'
-              : 'Paid'
-            : bill.automatic
-              ? 'Scheduled ACH'
-              : bill.status === 'overdue'
-                ? 'Overdue · unconfirmed'
-                : bill.status === 'today'
-                  ? 'Due today'
-                  : 'Scheduled'}
-        </small>
-      </div>
-      <div className="bill-description">
-        <strong>{label ?? bill.name}</strong>
-        <small>
-          {categories.find((c) => c.id === bill.category_id)?.name ?? 'Other'}
-        </small>
-        {bill.paid_on && <small>Paid {dayLabel(bill.paid_on)}</small>}
-        {bill.confirmed_due_date &&
-          bill.confirmed_due_date !== bill.due_date && (
-            <small>
-              Confirmed against due date {dayLabel(bill.confirmed_due_date)}
+  const row = (bill: BillOccurrence, label?: string) => {
+    const displayName =
+      accounts.find((account) => account.id === bill.account_id)?.name ??
+      bill.name;
+    return (
+      <li className="bill-row" key={bill.recurring_id + bill.period}>
+        <div
+          className={'bill-date ' + (bill.status === 'overdue' ? 'red' : '')}
+        >
+          <CalendarDays size={16} />
+          <strong>{dayLabel(bill.due_date)}</strong>
+          <small>
+            {bill.paid
+              ? bill.paid_source === 'ach'
+                ? 'Paid by ACH'
+                : 'Paid'
+              : bill.automatic
+                ? 'Scheduled ACH'
+                : bill.status === 'overdue'
+                  ? 'Overdue · unconfirmed'
+                  : bill.status === 'today'
+                    ? 'Due today'
+                    : 'Scheduled'}
+          </small>
+        </div>
+        <div className="bill-description">
+          <strong>{label ?? displayName}</strong>
+          <small>
+            {categories.find((c) => c.id === bill.category_id)?.name ?? 'Other'}
+          </small>
+          {bill.paid_on && <small>Paid {dayLabel(bill.paid_on)}</small>}
+          {bill.confirmed_due_date &&
+            bill.confirmed_due_date !== bill.due_date && (
+              <small>
+                Confirmed against due date {dayLabel(bill.confirmed_due_date)}
+              </small>
+            )}
+          {bill.automatic && (
+            <small className="ach-label">
+              {bill.ach_recorded
+                ? 'Automatically recorded ACH debit'
+                : 'Automatic ACH · no manual confirmation needed'}
             </small>
           )}
-        {bill.automatic && (
-          <small className="ach-label">
-            {bill.ach_recorded
-              ? 'Automatically recorded ACH debit'
-              : 'Automatic ACH · no manual confirmation needed'}
-          </small>
-        )}
-      </div>
-      <strong className="bill-amount">{money(bill.amount, currency)}</strong>
-      <div className="bill-actions">
-        {bill.automatic ? (
-          <span className="pill included">Automatic ACH</span>
-        ) : bill.paid ? (
-          <>
+        </div>
+        <strong className="bill-amount">{money(bill.amount, currency)}</strong>
+        <div className="bill-actions">
+          {bill.automatic ? (
+            <span className="pill included">Automatic ACH</span>
+          ) : bill.paid ? (
+            <>
+              <button
+                className="text-button"
+                disabled={busy}
+                aria-label={`Correct paid date for ${bill.name}, ${bill.period}`}
+                onClick={() => openPaid(bill)}
+              >
+                Edit paid date
+              </button>
+              <button
+                className="text-button"
+                disabled={busy}
+                aria-label={`Mark ${bill.name}, ${bill.period} unpaid`}
+                onClick={() => void save(bill, false)}
+              >
+                <RotateCcw size={13} />
+                Mark unpaid
+              </button>
+            </>
+          ) : (
             <button
-              className="text-button"
+              className="secondary small bill-mark-paid"
               disabled={busy}
-              aria-label={`Correct paid date for ${bill.name}, ${bill.period}`}
+              aria-label={`Mark ${bill.name}, ${bill.period} paid`}
               onClick={() => openPaid(bill)}
             >
-              Edit paid date
+              <Check size={14} />
+              Mark paid
             </button>
-            <button
-              className="text-button"
-              disabled={busy}
-              aria-label={`Mark ${bill.name}, ${bill.period} unpaid`}
-              onClick={() => void save(bill, false)}
-            >
-              <RotateCcw size={13} />
-              Mark unpaid
-            </button>
-          </>
-        ) : (
+          )}
           <button
-            className="secondary small bill-mark-paid"
+            className="icon"
             disabled={busy}
-            aria-label={`Mark ${bill.name}, ${bill.period} paid`}
-            onClick={() => openPaid(bill)}
+            aria-label={`Edit due date for ${bill.name}`}
+            onClick={() => onEdit(bill.recurring_id)}
           >
-            <Check size={14} />
-            Mark paid
+            <Pencil size={14} />
           </button>
-        )}
-        <button
-          className="icon"
-          disabled={busy}
-          aria-label={`Edit due date for ${bill.name}`}
-          onClick={() => onEdit(bill.recurring_id)}
-        >
-          <Pencil size={14} />
-        </button>
-      </div>
-    </li>
-  );
+        </div>
+      </li>
+    );
+  };
   return (
     <div className="due-panels">
       <section className="panel upcoming-bills">
@@ -220,10 +229,10 @@ export default function UpcomingBills({
         <label className="checkbox bill-unpaid-filter">
           <input
             type="checkbox"
-            checked={unpaidOnly}
-            onChange={(event) => setUnpaidOnly(event.target.checked)}
+            checked={includePaid}
+            onChange={(event) => setIncludePaid(event.target.checked)}
           />
-          Unpaid only
+          Include paid
         </label>
         {loading && !data && (
           <p className="bill-empty" role="status">
@@ -264,9 +273,9 @@ export default function UpcomingBills({
               <ul className="bill-list">{upcoming.map((b) => row(b))}</ul>
             ) : (
               <p className="bill-empty">
-                {unpaidOnly
-                  ? 'No unpaid monthly bills with due dates in the next 30 days.'
-                  : 'No monthly bills with due dates in the next 30 days.'}
+                {includePaid
+                  ? 'No monthly bills with due dates in the next 30 days.'
+                  : 'No unpaid monthly bills with due dates in the next 30 days.'}
               </p>
             )}
           </>

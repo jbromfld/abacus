@@ -44,6 +44,7 @@ class AccountIn(BaseModel):
     name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
     ]
+    account_type: Literal["bank", "credit_card"] = "bank"
     stale_alert_enabled: bool = False
 
 
@@ -66,6 +67,7 @@ class RecurringIn(BaseModel):
     ach_day: int | None = Field(default=None, ge=1, le=31)
     ach_start_month: Month | None = None
     ach_account_id: str | None = None
+    account_id: str | None = None
 
     @model_validator(mode="after")
     def valid(self):
@@ -149,10 +151,14 @@ class MappingIn(BaseModel):
 
 class CommitIn(BaseModel):
     rows: list[dict] = Field(max_length=5000)
+    bill_amount: (
+        Annotated[int, Field(strict=True, ge=0, le=9_000_000_000_000)] | None
+    ) = None
+    bill_amount_manual: bool = False
 
 
-class CompleteIn(BaseModel):
-    complete: bool
+class StatementBillAmountIn(BaseModel):
+    amount: Annotated[int, Field(strict=True, ge=0, le=9_000_000_000_000)]
 
 
 class PayeeRuleIn(BaseModel):

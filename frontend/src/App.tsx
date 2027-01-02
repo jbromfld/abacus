@@ -58,7 +58,6 @@ const ImportReview = lazy(() => import('./ImportReview'));
 import FormEditor from './FormEditor';
 import type { Field, Editor } from './FormEditor';
 import OverviewComparison from './OverviewComparison';
-import YearSummary from './YearSummary';
 import { useWorkspace } from './useWorkspace';
 import { useCardFreshness } from './useCardFreshness';
 import { invalidateResources, useResourceRevision } from './resourceCache';
@@ -75,6 +74,10 @@ const colors = [
   '#8a8d96',
 ];
 const kinds = ['purchase', 'refund', 'fee', 'payment', 'transfer'];
+const lastDayOfMonth = (month: string) => {
+  const [year, number] = month.split('-').map(Number);
+  return `${month}-${String(new Date(year, number, 0).getDate()).padStart(2, '0')}`;
+};
 
 function Empty({
   title,
@@ -97,6 +100,19 @@ function Empty({
   );
 }
 
+function effectiveRecurringChange(r: Recurring, atMonth: string) {
+  if (atMonth < r.start_month || (r.end_month && atMonth > r.end_month)) {
+    return undefined;
+  }
+  const override = r.changes.find(
+    (change) => change.override && change.month === atMonth,
+  );
+  if (override) return override;
+  return r.changes
+    .filter((change) => !change.override && change.month <= atMonth)
+    .sort((a, b) => b.month.localeCompare(a.month))[0];
+}
+
 export default function App() {
   const [view, setView] = useState('Overview');
   const budgetAlerts = useAlertDismissals();
@@ -117,14 +133,46 @@ export default function App() {
   const [spendingMode, setSpendingMode] = useState<
     'breakdown' | 'entries' | 'transactions' | 'historical'
   >('breakdown');
+  const [overviewMode, setOverviewMode] = useState<
+    'upcoming' | 'changes' | 'planning'
+  >('upcoming');
   const [historyEnd, setHistoryEnd] = useState(() =>
     actualMonthFor(monthNow()),
   );
   const [scrollToBreakdown, setScrollToBreakdown] = useState(false);
   const [currentActual, setCurrentActual] = useState(false);
   const actualMonth = actualMonthFor(month, currentActual);
+  const [transactionRange, setTransactionRange] = useState(() => {
+    const initialMonth = actualMonthFor(monthNow(), false);
+    return {
+      month: initialMonth,
+      start: `${initialMonth}-01`,
+      end: lastDayOfMonth(initialMonth),
+    };
+  });
+  useEffect(() => {
+    setTransactionRange({
+      month: actualMonth,
+      start: `${actualMonth}-01`,
+      end: lastDayOfMonth(actualMonth),
+    });
+  }, [actualMonth]);
+  const activeTransactionRange =
+    transactionRange.month === actualMonth
+      ? transactionRange
+      : {
+          month: actualMonth,
+          start: `${actualMonth}-01`,
+          end: lastDayOfMonth(actualMonth),
+        };
+  const transactionRangeError =
+    !activeTransactionRange.start || !activeTransactionRange.end
+      ? 'Choose both transaction range dates.'
+      : activeTransactionRange.start > activeTransactionRange.end
+        ? 'Choose an end date on or after the transaction start date.'
+        : '';
   const [actualReport, setActualReport] = useState<Forecast | null>(null);
-  const [actualLoading, setActualLoading] = useState(true);
+  const [, setActualLoading] = useState(true);
   const [actualError, setActualError] = useState('');
   const revision = useResourceRevision([
     'settings',
@@ -158,15 +206,23 @@ export default function App() {
   const [selectedCats, setSelectedCats] = useState<string[]>([]);
   const [overlay, setOverlay] = useState(true);
   const [query, setQuery] = useState('');
+  const transactionParams = new URLSearchParams({
+    start: activeTransactionRange.start,
+    end: activeTransactionRange.end,
+    q: query,
+  });
   const [transactionCategory, setTransactionCategory] = useState('all');
   const [selectedTransactions, setSelectedTransactions] = useState<
     Record<string, number>
   >({});
   const transactionPage = usePagedRecords<Transaction>(
-    `/transactions?month=${actualMonth}&q=${encodeURIComponent(query)}`,
-    view === 'Spending' && spendingMode === 'transactions',
+    `/transactions?${transactionParams}`,
+    view === 'Spending' &&
+      spendingMode === 'transactions' &&
+      !transactionRangeError,
     transactionRevision,
   );
+  const transactionLoading = !transactionRangeError && transactionPage.loading;
   const transactions = transactionPage.items;
   const importPage = usePagedRecords<ImportSummary>(
     '/imports',
@@ -174,6 +230,9 @@ export default function App() {
     importRevision,
   );
   const imports = importPage.items;
+  const statementAccounts = accounts.filter(
+    (account) => account.account_type === 'credit_card',
+  );
   const [models, setModels] = useState<{ models: string[]; error: string }>({
     models: [],
     error: '',
@@ -274,14 +333,33 @@ export default function App() {
       setMonitoring(null);
     }
   };
-  const staleCards = accounts.filter((card) => card.stale);
+  const staleCards = accounts.filter(
+    (account) => account.account_type === 'credit_card' && account.stale,
+  );
   const categoryOptions = [
     { value: '', label: 'Choose category' },
     ...categories.map((c) => ({ value: c.id, label: c.name })),
   ];
   const accountOptions = [
     { value: '', label: 'Choose account' },
-    ...accounts.map((c) => ({ value: c.id, label: c.name })),
+    ...accounts.map((account) => ({ value: account.id, label: account.name })),
+  ];
+  const bankAccountOptions = [
+    { value: '', label: 'Choose account' },
+    ...accounts
+      .filter((account) => account.account_type === 'bank')
+      .map((account) => ({ value: account.id, label: account.name })),
+  ];
+  const creditCardOptions = (currentAccountId?: string | null) => [
+    { value: '', label: 'No linked credit card' },
+    ...accounts
+      .filter(
+        (account) =>
+          account.account_type === 'credit_card' &&
+          (account.id === currentAccountId ||
+            !recurring.some((item) => item.account_id === account.id)),
+      )
+      .map((account) => ({ value: account.id, label: account.name })),
   ];
   const amountField = (amount?: number): Field => ({
     name: 'amount',
@@ -329,6 +407,19 @@ export default function App() {
           value: r?.category_id ?? '',
           options: categoryOptions,
           required: false,
+        },
+        {
+          name: 'account_id',
+          label: 'Credit card account',
+          value: r?.account_id ?? '',
+          options: creditCardOptions(r?.account_id),
+          required: false,
+          showWhen: {
+            kind: 'payable',
+            frequency: 'monthly',
+            ach_enabled: 'false',
+          },
+          hint: 'Links this monthly bill to the credit card used for statement imports.',
         },
         ...(!r
           ? [
@@ -402,7 +493,7 @@ export default function App() {
           name: 'ach_account_id',
           label: 'ACH bank account',
           value: r?.ach_account_id ?? '',
-          options: accountOptions,
+          options: bankAccountOptions,
           required: false,
           hint: 'Add a named bank account in Settings. Required when automatic ACH recording is enabled.',
         },
@@ -444,6 +535,7 @@ export default function App() {
           ach_enabled: d.ach_enabled === 'on',
           ach_day: d.ach_day ? Number(d.ach_day) : null,
           ach_account_id: d.ach_account_id || null,
+          account_id: d.account_id || null,
           ach_start_month: d.ach_start_month || null,
           start_month: d.start_month,
           end_month: d.end_month || null,
@@ -536,15 +628,42 @@ export default function App() {
         );
       },
     });
-  const manageName = (type: 'categories' | 'accounts', item?: Category) =>
+  const manageName = (
+    type: 'categories' | 'accounts',
+    item?: Category | Account,
+  ) =>
     setEditor({
       title: `${item ? 'Edit' : 'Add'} ${type === 'categories' ? 'category' : 'bank or card account'}`,
-      fields: [{ name: 'name', label: 'Name', value: item?.name }],
+      fields: [
+        { name: 'name', label: 'Name', value: item?.name },
+        ...(type === 'accounts'
+          ? [
+              {
+                name: 'account_type',
+                label: 'Account type',
+                value:
+                  item && 'account_type' in item ? item.account_type : 'bank',
+                options: [
+                  { value: 'bank', label: 'Bank account' },
+                  { value: 'credit_card', label: 'Credit card' },
+                ],
+              },
+            ]
+          : []),
+      ],
       submit: async (d) => {
         await api(
           '/' + type + (item ? '/' + item.id : ''),
           item ? 'PUT' : 'POST',
-          d,
+          type === 'accounts'
+            ? {
+                ...d,
+                stale_alert_enabled:
+                  item && 'stale_alert_enabled' in item
+                    ? item.stale_alert_enabled
+                    : false,
+              }
+            : d,
         );
       },
     });
@@ -562,8 +681,7 @@ export default function App() {
     setImportJob(j);
   };
   const actualData = actualReport?.month === actualMonth ? actualReport : null;
-  const actualBusy = actualLoading && !actualData;
-  const filteredTransactions = (actualData ? transactions : []).filter((t) => {
+  const filteredTransactions = transactions.filter((t) => {
     const matchesQuery = t.description
       .toLowerCase()
       .includes(query.toLowerCase());
@@ -577,6 +695,9 @@ export default function App() {
   const allFilteredTransactionsSelected =
     filteredTransactions.length > 0 &&
     filteredTransactions.every((t) => t.id in selectedTransactions);
+  useEffect(() => {
+    setSelectedTransactions({});
+  }, [activeTransactionRange.start, activeTransactionRange.end]);
   const filteredSelectedTotal = filteredTransactions.reduce(
     (total, t) => total + (selectedTransactions[t.id] ?? 0),
     0,
@@ -718,6 +839,7 @@ export default function App() {
                 </p>
               </div>
               {view !== 'Settings' &&
+                view !== 'Overview' &&
                 !(view === 'Spending' && spendingMode === 'historical') && (
                   <div className="month-picker">
                     <button
@@ -873,23 +995,27 @@ export default function App() {
                         <strong>
                           {actualData ? fmt(actualData.actual.expenses) : '…'}
                         </strong>
-                        <small>
-                          {monthLabel(actualMonth, true)} ·{' '}
-                          {actualData
-                            ? `${actualData.actual.transaction_count} transactions · ${actualData.actual.status}`
-                            : 'Loading…'}
-                        </small>
-                        <label
-                          className="checkbox actual-month-toggle"
-                          title="Checked uses the selected budget month; unchecked uses its previous month"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={currentActual}
-                            onChange={(e) => setCurrentActual(e.target.checked)}
-                          />
-                          Current month
-                        </label>
+                        <div className="actual-stat-detail">
+                          <small>
+                            {monthLabel(actualMonth, true)} ·{' '}
+                            {actualData
+                              ? `${actualData.actual.transaction_count} transactions · ${actualData.actual.status}`
+                              : 'Loading…'}
+                          </small>
+                          <label
+                            className="checkbox actual-month-toggle"
+                            title="Checked uses the selected budget month; unchecked uses its previous month"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={currentActual}
+                              onChange={(e) =>
+                                setCurrentActual(e.target.checked)
+                              }
+                            />
+                            Current month
+                          </label>
+                        </div>
                         <button
                           className="text-button stat-drill"
                           onClick={() => {
@@ -901,13 +1027,6 @@ export default function App() {
                         </button>
                       </div>
                     </div>
-                    <PlanningOverview
-                      month={month}
-                      onChanged={refresh}
-                      currency={currency}
-                      revision={revision}
-                      onOpen={() => setView('Planning')}
-                    />
                     {budgetAlerts.ready &&
                       forecast.deficit &&
                       !budgetAlerts.isDismissed('forecast_deficit', month) && (
@@ -999,10 +1118,35 @@ export default function App() {
                           </button>
                         </div>
                       )}
-                    <div className="overview-grid">
+                    <div
+                      className="planning-mode spending-sections"
+                      role="group"
+                      aria-label="Overview section"
+                    >
+                      {(
+                        [
+                          ['upcoming', 'Upcoming bills'],
+                          ['changes', 'What changed this month?'],
+                          ['planning', 'Annual expense funding & planning'],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          className={
+                            'chip ' + (overviewMode === value ? 'selected' : '')
+                          }
+                          aria-pressed={overviewMode === value}
+                          onClick={() => setOverviewMode(value)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {overviewMode === 'upcoming' && (
                       <UpcomingBills
                         currency={currency}
                         categories={categories}
+                        accounts={accounts}
                         revision={revision}
                         onAdd={() => openRecurring()}
                         onEdit={(id) => {
@@ -1015,35 +1159,26 @@ export default function App() {
                         }}
                         onChanged={refresh}
                       />
+                    )}
+                    {overviewMode === 'changes' && (
                       <div className="overview-tools">
                         <OverviewComparison
                           currency={currency}
                           revision={revision}
+                          recurring={recurring}
+                          accounts={accounts}
                         />
                       </div>
-                    </div>
-                    <section className="panel year-panel">
-                      <div className="section-head">
-                        <div>
-                          <h2>The bigger picture</h2>
-                          <p>
-                            Your forecast income and expenses across{' '}
-                            {month.slice(0, 4)}.
-                          </p>
-                        </div>
-                        <span className="legend">
-                          <i />
-                          Income <i className="sand" />
-                          Expenses
-                        </span>
-                      </div>
-                      <YearSummary
-                        year={month.slice(0, 4)}
+                    )}
+                    {overviewMode === 'planning' && (
+                      <PlanningOverview
+                        month={month}
+                        onChanged={refresh}
                         currency={currency}
                         revision={revision}
-                        selectMonth={setMonth}
+                        onOpen={() => setView('Planning')}
                       />
-                    </section>
+                    )}
                   </>
                 )}
                 {view === 'Recurring accounts' && (
@@ -1123,6 +1258,24 @@ export default function App() {
                                       ? ' → ' + r.end_month
                                       : ' onward'}
                                   </p>
+                                  {(() => {
+                                    const effective = effectiveRecurringChange(
+                                      r,
+                                      month,
+                                    );
+                                    return effective ? (
+                                      <small className="ach-label">
+                                        Effective amount for {monthLabel(month)}
+                                        : {fmt(effective.amount)}
+                                        {r.frequency === 'annual'
+                                          ? ' / year'
+                                          : ''}
+                                        {effective.override
+                                          ? ' · this month only'
+                                          : ` · default from ${effective.month}`}
+                                      </small>
+                                    ) : null;
+                                  })()}
                                   {r.kind === 'payable' &&
                                     !r.due_day &&
                                     !r.ach_enabled && (
@@ -1161,6 +1314,15 @@ export default function App() {
                                         )?.name
                                       }{' '}
                                       · from {r.ach_start_month}
+                                    </small>
+                                  )}
+                                  {r.account_id && (
+                                    <small className="ach-label">
+                                      Statement account ·{' '}
+                                      {accounts.find(
+                                        (account) =>
+                                          account.id === r.account_id,
+                                      )?.name ?? 'credit card'}
                                     </small>
                                   )}
                                 </div>
@@ -1218,6 +1380,13 @@ export default function App() {
                                   {r.changes.length === 1 ? 'entry' : 'entries'}
                                 </summary>
                                 <div className="history">
+                                  <p className="ach-label">
+                                    Older defaults stay here as history. Linked
+                                    Planning records follow the effective amount
+                                    for their bill year; independent plans need
+                                    to be linked to this annual bill to follow
+                                    it.
+                                  </p>
                                   {r.changes.map((c) => (
                                     <div key={c.id}>
                                       <span>
@@ -1313,13 +1482,6 @@ export default function App() {
                           actualMonth={actualMonth}
                           currentActual={currentActual}
                           onCurrentActualChange={setCurrentActual}
-                          onMonthChange={(value, basis) =>
-                            setMonth(
-                              basis === 'actual' && !currentActual
-                                ? shiftMonth(value, 1)
-                                : value,
-                            )
-                          }
                           currency={currency}
                           revision={revision}
                           view={
@@ -1340,10 +1502,8 @@ export default function App() {
                           <div>
                             <h2>Transactions</h2>
                             <p>
-                              {monthLabel(actualMonth)} ·{' '}
-                              {actualBusy
-                                ? 'loading…'
-                                : (actualData?.actual.status ?? 'unavailable')}
+                              {activeTransactionRange.start} –{' '}
+                              {activeTransactionRange.end}
                             </p>
                           </div>
                           <div className="transactions-heading-actions">
@@ -1357,35 +1517,18 @@ export default function App() {
                               />
                               Current month
                             </label>
-                            <label className="checkbox">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  actualData?.actual.marked_complete ?? false
-                                }
-                                disabled={actualBusy || !actualData}
-                                onChange={(e) =>
-                                  void act(() =>
-                                    api('/months/' + actualMonth, 'PUT', {
-                                      complete: e.target.checked,
-                                    }),
-                                  )
-                                }
-                              />
-                              Actuals complete for this month
-                            </label>
                             <div className="button-group">
                               <button
                                 className="secondary"
                                 aria-label="Refresh spending data"
-                                disabled={loading || actualLoading}
+                                disabled={transactionLoading}
                                 onClick={refresh}
                               >
                                 <RotateCcw
                                   size={16}
-                                  className={actualLoading ? 'spin' : ''}
+                                  className={transactionLoading ? 'spin' : ''}
                                 />
-                                {actualLoading ? 'Refreshing…' : 'Refresh'}
+                                {transactionLoading ? 'Refreshing…' : 'Refresh'}
                               </button>
                               <button onClick={() => openTransaction()}>
                                 <Plus size={16} />
@@ -1394,7 +1537,54 @@ export default function App() {
                             </div>
                           </div>
                         </div>
-                        {transactionPage.error && (
+                        <div className="transaction-date-controls">
+                          <label>
+                            From
+                            <input
+                              aria-label="Transaction start date"
+                              type="date"
+                              value={activeTransactionRange.start}
+                              onChange={(event) =>
+                                setTransactionRange({
+                                  ...activeTransactionRange,
+                                  start: event.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <label>
+                            Through
+                            <input
+                              aria-label="Transaction end date"
+                              type="date"
+                              value={activeTransactionRange.end}
+                              onChange={(event) =>
+                                setTransactionRange({
+                                  ...activeTransactionRange,
+                                  end: event.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <button
+                            className="secondary small"
+                            onClick={() =>
+                              setTransactionRange({
+                                month: actualMonth,
+                                start: `${actualMonth}-01`,
+                                end: lastDayOfMonth(actualMonth),
+                              })
+                            }
+                          >
+                            Reset to selected month
+                          </button>
+                        </div>
+                        {transactionRangeError && (
+                          <p className="notice danger" role="alert">
+                            {transactionRangeError}
+                          </p>
+                        )}
+                        {!transactionRangeError && transactionPage.error && (
                           <p role="alert">{transactionPage.error}</p>
                         )}
                         <div
@@ -1403,8 +1593,7 @@ export default function App() {
                         >
                           <button
                             disabled={
-                              !transactionPage.hasPrevious ||
-                              transactionPage.loading
+                              !transactionPage.hasPrevious || transactionLoading
                             }
                             onClick={transactionPage.first}
                           >
@@ -1412,8 +1601,7 @@ export default function App() {
                           </button>
                           <button
                             disabled={
-                              !transactionPage.next_cursor ||
-                              transactionPage.loading
+                              !transactionPage.next_cursor || transactionLoading
                             }
                             onClick={transactionPage.next}
                           >
@@ -1448,7 +1636,8 @@ export default function App() {
                             </button>
                           </div>
                         )}
-                        {actualBusy ? (
+                        {transactionRangeError ? null : transactionLoading &&
+                          transactions.length === 0 ? (
                           <p className="muted pad" role="status">
                             Loading transactions…
                           </p>
@@ -1875,9 +2064,9 @@ export default function App() {
                           <div>
                             <h2>Bank & card accounts</h2>
                             <p>
-                              Add a bank account for ACH debits or a card for
-                              statement imports. Check a card to show in-app
-                              alerts when information is over 30 days old.
+                              Add a bank account for ACH debits or a credit card
+                              for statement imports. Link each card to its
+                              monthly bill from Recurring accounts.
                             </p>
                           </div>
                           <button
@@ -1893,6 +2082,11 @@ export default function App() {
                             <div className="grow">
                               <strong>{a.name}</strong>
                               <small>
+                                {a.account_type === 'credit_card'
+                                  ? `Credit card · ${recurring.find((item) => item.account_id === a.id)?.name ?? 'no recurring bill linked'}`
+                                  : 'Bank account'}
+                              </small>
+                              <small>
                                 {a.last_information_date
                                   ? `Information through ${a.last_information_date}`
                                   : 'No saved information yet'}
@@ -1901,18 +2095,20 @@ export default function App() {
                                 <small>CSV mapping remembered</small>
                               )}
                             </div>
-                            <label className="checkbox card-monitor">
-                              <input
-                                type="checkbox"
-                                checked={a.stale_alert_enabled}
-                                disabled={monitoring !== null}
-                                onChange={(e) =>
-                                  void monitorCard(a.id, e.target.checked)
-                                }
-                                aria-label={`Alert when ${a.name} information is over 30 days old`}
-                              />
-                              Alert after 30 days
-                            </label>
+                            {a.account_type === 'credit_card' && (
+                              <label className="checkbox card-monitor">
+                                <input
+                                  type="checkbox"
+                                  checked={a.stale_alert_enabled}
+                                  disabled={monitoring !== null}
+                                  onChange={(e) =>
+                                    void monitorCard(a.id, e.target.checked)
+                                  }
+                                  aria-label={`Alert when ${a.name} information is over 30 days old`}
+                                />
+                                Alert after 30 days
+                              </label>
+                            )}
                             <button
                               className="icon"
                               aria-label={`Edit ${a.name}`}
@@ -1933,7 +2129,8 @@ export default function App() {
                         ))}
                         {!accounts.length && (
                           <p className="muted pad">
-                            Add a named card to start tracking actual spending.
+                            Add a bank account or credit card to start tracking
+                            account activity.
                           </p>
                         )}
                       </section>
@@ -2035,7 +2232,7 @@ export default function App() {
         {uploading && (
           <BatchUploadDialog
             latestReview={importUpdate}
-            accounts={accounts}
+            accounts={statementAccounts}
             month={uploadPeriod ?? actualMonth}
             initialAccount={uploadAccount}
             onClose={() => setUploading(false)}
@@ -2052,6 +2249,14 @@ export default function App() {
             initial={importJob}
             categories={categories}
             currency={currency}
+            accountName={
+              accounts.find((account) => account.id === importJob.account_id)
+                ?.name ?? null
+            }
+            linkedBillName={
+              recurring.find((item) => item.account_id === importJob.account_id)
+                ?.name ?? null
+            }
             onClose={() => {
               setImportJob(null);
               refresh();

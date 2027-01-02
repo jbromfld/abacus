@@ -10,7 +10,7 @@ import {
 import Modal from './Modal';
 import { api, loadImport } from './api';
 import { syncImportUpdate, importStage } from './batchStatus';
-import type { Account, Category, ImportJob, ImportUpdate } from './api';
+import type { Account, ImportJob, ImportUpdate } from './api';
 
 type Item = {
   id: string;

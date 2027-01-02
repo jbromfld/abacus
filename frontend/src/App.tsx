@@ -170,7 +170,7 @@ export default function App() {
         ? 'Choose an end date on or after the transaction start date.'
         : '';
   const [actualReport, setActualReport] = useState<Forecast | null>(null);
-  const [actualLoading, setActualLoading] = useState(true);
+  const [, setActualLoading] = useState(true);
   const [actualError, setActualError] = useState('');
   const revision = useResourceRevision([
     'settings',

@@ -48,10 +48,11 @@ export default function OverviewComparison({
       controller.abort();
     };
   }, [revision, refresh]);
+  const comparisonMonth = comparison?.month;
   useEffect(() => {
-    if (!comparison) return;
+    if (!comparisonMonth) return;
     let active = true;
-    api<Forecast>(`/forecast?month=${comparison.month}`)
+    api<Forecast>(`/forecast?month=${comparisonMonth}`)
       .then((value) => {
         if (active) setForecast(value);
       })
@@ -61,7 +62,7 @@ export default function OverviewComparison({
     return () => {
       active = false;
     };
-  }, [comparison?.month, revision, refresh]);
+  }, [comparisonMonth, revision, refresh]);
   useEffect(() => {
     const visible = () => {
       if (!document.hidden) setRefresh((n) => n + 1);

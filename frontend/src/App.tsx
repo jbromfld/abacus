@@ -1125,7 +1125,7 @@ export default function App() {
                       {([
                         ['upcoming', 'Upcoming bills'],
                         ['changes', 'What changed this month?'],
-                        ['planning', 'Annual expense funding & Planning'],
+                        ['planning', 'Annual expense funding & planning'],
                       ] as const).map(([value, label]) => (
                         <button
                           key={value}

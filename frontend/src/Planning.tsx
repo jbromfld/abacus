@@ -818,7 +818,7 @@ export function PlanningOverview({
     <section className="panel planning-overview">
       <div className="section-head">
         <div>
-          <h2>Annual expense funding &amp; Planning</h2>
+          <h2>Annual expense funding &amp; planning</h2>
         </div>
       </div>
       <div className="planning-overview-content">

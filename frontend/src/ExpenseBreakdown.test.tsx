@@ -104,7 +104,9 @@ it('separates category charts from the entries pane while retaining the chosen c
     <ExpenseBreakdown {...props} onShowEntries={show} />,
   );
   await waitFor(() =>
-    expect(container.querySelector('.category-breakdown-row')).toBeInTheDocument(),
+    expect(
+      container.querySelector('.category-breakdown-row'),
+    ).toBeInTheDocument(),
   );
   const category = container.querySelector<HTMLButtonElement>(
     '.category-breakdown-row',

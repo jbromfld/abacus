@@ -40,7 +40,7 @@ export default function UpcomingBills({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [includePaid, setIncludePaid] = useState(false);
   const [confirm, setConfirm] = useState<BillOccurrence | null>(null);
   const [paidOn, setPaidOn] = useState('');
   const [confirmError, setConfirmError] = useState('');
@@ -112,10 +112,10 @@ export default function UpcomingBills({
     }
   };
   const upcoming = (data?.monthly_upcoming ?? []).filter(
-    (bill) => !unpaidOnly || !bill.paid,
+    (bill) => includePaid || !bill.paid,
   );
   const overdue = (data?.monthly_overdue ?? []).filter(
-    (bill) => !unpaidOnly || !bill.paid,
+    (bill) => includePaid || !bill.paid,
   );
   const row = (bill: BillOccurrence, label?: string) => {
     const displayName =
@@ -229,10 +229,10 @@ export default function UpcomingBills({
         <label className="checkbox bill-unpaid-filter">
           <input
             type="checkbox"
-            checked={unpaidOnly}
-            onChange={(event) => setUnpaidOnly(event.target.checked)}
+            checked={includePaid}
+            onChange={(event) => setIncludePaid(event.target.checked)}
           />
-          Unpaid only
+          Include paid
         </label>
         {loading && !data && (
           <p className="bill-empty" role="status">
@@ -273,9 +273,9 @@ export default function UpcomingBills({
               <ul className="bill-list">{upcoming.map((b) => row(b))}</ul>
             ) : (
               <p className="bill-empty">
-                {unpaidOnly
-                  ? 'No unpaid monthly bills with due dates in the next 30 days.'
-                  : 'No monthly bills with due dates in the next 30 days.'}
+                {includePaid
+                  ? 'No monthly bills with due dates in the next 30 days.'
+                  : 'No unpaid monthly bills with due dates in the next 30 days.'}
               </p>
             )}
           </>

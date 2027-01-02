@@ -85,8 +85,8 @@ export default function AdvisorComparison({
             {periodDescription} Purchases and fees minus refunds, grouped by
             transaction date. Card payments and transfers are excluded. Month
             completion reflects tracked bills due that month and linked card
-              bills due the following month; imports do not establish completion.
-              Incomplete imports can understate spending.
+            bills due the following month; imports do not establish completion.
+            Incomplete imports can understate spending.
           </p>
           {(comparison.previous_status !== 'complete' ||
             comparison.current_status !== 'complete') && (
